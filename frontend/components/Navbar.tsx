@@ -39,6 +39,9 @@ export function Navbar() {
             <Link href="/play" className="hover:text-brand-600 transition-colors">
               Play Chess
             </Link>
+            <Link href="/tournaments" className="hover:text-brand-600 transition-colors">
+              Tournaments
+            </Link>
             <a href="/#features" className="hover:text-brand-600 transition-colors">
               Features
             </a>
@@ -47,9 +50,6 @@ export function Navbar() {
             </a>
             <a href="/#learning" className="hover:text-brand-600 transition-colors">
               Learning
-            </a>
-            <a href="/#tournaments" className="hover:text-brand-600 transition-colors">
-              Tournaments
             </a>
           </nav>
 
@@ -149,13 +149,13 @@ export function Navbar() {
           >
             Practice
           </a>
-          <a
-            href="#tournaments"
+          <Link
+            href="/tournaments"
             onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-slate-50"
+            className="block px-3 py-2 rounded-lg text-base font-bold text-slate-700 hover:bg-slate-50"
           >
             Tournaments
-          </a>
+          </Link>
           <a
             href="#progress"
             onClick={() => setMobileMenuOpen(false)}

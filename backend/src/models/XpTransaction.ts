@@ -7,6 +7,9 @@ export type XpSourceType =
   | 'AI_GAME_WIN'
   | 'MULTIPLAYER_GAME_FINISH'
   | 'MULTIPLAYER_GAME_WIN'
+  | 'TOURNAMENT_MATCH_FINISH'
+  | 'TOURNAMENT_MATCH_WIN'
+  | 'TOURNAMENT_CHAMPION'
   | 'DAILY_CHALLENGE'
   | 'MANUAL_AWARD';
 
@@ -48,6 +51,9 @@ const xpTransactionSchema = new Schema<IXpTransaction>(
         'AI_GAME_WIN',
         'MULTIPLAYER_GAME_FINISH',
         'MULTIPLAYER_GAME_WIN',
+        'TOURNAMENT_MATCH_FINISH',
+        'TOURNAMENT_MATCH_WIN',
+        'TOURNAMENT_CHAMPION',
         'DAILY_CHALLENGE',
         'MANUAL_AWARD',
       ],

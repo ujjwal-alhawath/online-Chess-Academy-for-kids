@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Trophy, Calendar, Users, Shield, Medal, Clock } from 'lucide-react';
 
 const upcomingTournaments = [
@@ -83,12 +84,12 @@ export function TournamentsOverview() {
               </div>
 
               <div className="pt-6">
-                <button
-                  type="button"
-                  className="w-full py-3 rounded-xl text-center text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-sm"
+                <Link
+                  href="/tournaments"
+                  className="block w-full py-3 rounded-xl text-center text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-sm"
                 >
                   View Tournament Details
-                </button>
+                </Link>
               </div>
             </div>
           ))}

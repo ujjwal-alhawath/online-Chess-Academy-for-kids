@@ -105,8 +105,15 @@ export class GameService {
     blackPlayerId: string;
     initialMinutes?: number;
     incrementSeconds?: number;
+    tournamentId?: string | null;
   }): Promise<IGame> {
-    const { whitePlayerId, blackPlayerId, initialMinutes = 10, incrementSeconds = 0 } = params;
+    const {
+      whitePlayerId,
+      blackPlayerId,
+      initialMinutes = 10,
+      incrementSeconds = 0,
+      tournamentId = null,
+    } = params;
     const initialFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const initialMs = initialMinutes * 60 * 1000;
 
@@ -117,6 +124,7 @@ export class GameService {
       blackIsAI: false,
       aiLevel: null,
       gameMode: 'MULTIPLAYER',
+      tournamentId: tournamentId ? new Types.ObjectId(tournamentId) : null,
       timeControl: {
         initialMinutes,
         incrementSeconds,
@@ -137,14 +145,26 @@ export class GameService {
   }
 
   /**
-   * Safe, idempotent gamification & match stats awarding for multiplayer games.
+   * Safe, idempotent gamification & match stats awarding for multiplayer & tournament games.
    */
   static async handleMultiplayerRewards(game: IGame): Promise<void> {
-    if (game.result === 'IN_PROGRESS' || game.gameMode !== 'MULTIPLAYER') {
+    if (
+      game.result === 'IN_PROGRESS' ||
+      (game.gameMode !== 'MULTIPLAYER' && game.gameMode !== 'TOURNAMENT')
+    ) {
       return;
     }
 
     const gameIdStr = game._id.toString();
+    const isTournament = Boolean(game.tournamentId);
+    const finishSource = isTournament ? 'TOURNAMENT_MATCH_FINISH' : 'MULTIPLAYER_GAME_FINISH';
+    const winSource = isTournament ? 'TOURNAMENT_MATCH_WIN' : 'MULTIPLAYER_GAME_WIN';
+    const finishReason = isTournament
+      ? 'Completed tournament chess match'
+      : 'Completed multiplayer chess match';
+    const winReason = isTournament
+      ? 'Victory in tournament chess match'
+      : 'Victory in multiplayer chess match';
 
     // 1. Process White Player
     if (game.whitePlayerId) {
@@ -153,8 +173,8 @@ export class GameService {
         const finishRes = await GamificationService.awardXp(
           whiteStudent._id,
           25,
-          'Completed multiplayer chess match',
-          'MULTIPLAYER_GAME_FINISH',
+          finishReason,
+          finishSource,
           gameIdStr
         );
 
@@ -162,10 +182,14 @@ export class GameService {
           await GamificationService.awardXp(
             whiteStudent._id,
             50,
-            'Victory in multiplayer chess match',
-            'MULTIPLAYER_GAME_WIN',
+            winReason,
+            winSource,
             gameIdStr
           );
+        }
+
+        if (isTournament) {
+          await GamificationService.awardBadge(whiteStudent._id, 'TOURNAMENT_PLAYER');
         }
 
         if (!finishRes.duplicatePrevented) {
@@ -190,8 +214,8 @@ export class GameService {
         const finishRes = await GamificationService.awardXp(
           blackStudent._id,
           25,
-          'Completed multiplayer chess match',
-          'MULTIPLAYER_GAME_FINISH',
+          finishReason,
+          finishSource,
           gameIdStr
         );
 
@@ -199,10 +223,14 @@ export class GameService {
           await GamificationService.awardXp(
             blackStudent._id,
             50,
-            'Victory in multiplayer chess match',
-            'MULTIPLAYER_GAME_WIN',
+            winReason,
+            winSource,
             gameIdStr
           );
+        }
+
+        if (isTournament) {
+          await GamificationService.awardBadge(blackStudent._id, 'TOURNAMENT_PLAYER');
         }
 
         if (!finishRes.duplicatePrevented) {
@@ -440,8 +468,12 @@ export class GameService {
           await GamificationService.recordStudentActivity(student._id);
         }
       }
-    } else if (isTerminal && game.gameMode === 'MULTIPLAYER') {
+    } else if (isTerminal && (game.gameMode === 'MULTIPLAYER' || game.gameMode === 'TOURNAMENT')) {
       await GameService.handleMultiplayerRewards(game);
+      if (game.tournamentId) {
+        const { TournamentService } = await import('./tournament.service');
+        await TournamentService.handleGameCompleted(game);
+      }
     }
 
     await game.populate('whitePlayerId', 'username email');
@@ -521,8 +553,12 @@ export class GameService {
 
         await GamificationService.recordStudentActivity(student._id);
       }
-    } else if (game.gameMode === 'MULTIPLAYER') {
+    } else if (game.gameMode === 'MULTIPLAYER' || game.gameMode === 'TOURNAMENT') {
       await GameService.handleMultiplayerRewards(game);
+      if (game.tournamentId) {
+        const { TournamentService } = await import('./tournament.service');
+        await TournamentService.handleGameCompleted(game);
+      }
     }
 
     return game;

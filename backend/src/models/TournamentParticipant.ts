@@ -1,9 +1,22 @@
 import { Schema, model, Document, Model, Types } from 'mongoose';
 
+export type ParticipantTournamentStatus =
+  | 'REGISTERED'
+  | 'ACTIVE'
+  | 'ELIMINATED'
+  | 'CHAMPION';
+
 export interface ITournamentParticipant extends Document {
   tournamentId: Types.ObjectId;
   studentId: Types.ObjectId;
+  userId?: Types.ObjectId;
+  seed: number | null;
   score: number;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  eliminatedInRound: number | null;
+  status: ParticipantTournamentStatus;
   rank: number | null;
   tiebreak: number;
   joinedAt: Date;
@@ -25,10 +38,43 @@ const tournamentParticipantSchema = new Schema<ITournamentParticipant>(
       required: [true, 'Student profile reference is required'],
       index: true,
     },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      index: true,
+    },
+    seed: {
+      type: Number,
+      default: null,
+    },
     score: {
       type: Number,
       default: 0,
       min: [0, 'Tournament score cannot be negative'],
+    },
+    matchesPlayed: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    wins: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    losses: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    eliminatedInRound: {
+      type: Number,
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ['REGISTERED', 'ACTIVE', 'ELIMINATED', 'CHAMPION'],
+      default: 'REGISTERED',
     },
     rank: {
       type: Number,
@@ -62,4 +108,3 @@ export const TournamentParticipant: Model<ITournamentParticipant> =
     'TournamentParticipant',
     tournamentParticipantSchema
   );
-

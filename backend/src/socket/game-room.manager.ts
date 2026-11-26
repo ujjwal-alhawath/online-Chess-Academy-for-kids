@@ -261,7 +261,7 @@ export class GameRoomManager {
       return { authorized: false, error: 'Unauthenticated socket' };
     }
 
-    if (game.gameMode !== 'MULTIPLAYER') {
+    if (game.gameMode !== 'MULTIPLAYER' && game.gameMode !== 'TOURNAMENT') {
       return { authorized: false, error: 'Game is not a multiplayer match' };
     }
 
@@ -386,7 +386,7 @@ export class GameRoomManager {
         return;
       }
 
-      if (existingGame.gameMode !== 'MULTIPLAYER') {
+      if (existingGame.gameMode !== 'MULTIPLAYER' && existingGame.gameMode !== 'TOURNAMENT') {
         socket.emit('game:moveRejected', { reason: 'Invalid game' });
         return;
       }
@@ -587,6 +587,10 @@ export class GameRoomManager {
       await game.save();
 
       await GameService.handleMultiplayerRewards(game);
+      if (game.tournamentId) {
+        const { TournamentService } = await import('../services/tournament.service');
+        await TournamentService.handleGameCompleted(game);
+      }
     }
 
     this.emitGameEnded(
@@ -673,7 +677,12 @@ export class GameRoomManager {
     if (!user || !Types.ObjectId.isValid(gameId)) return;
 
     const game = await Game.findById(gameId);
-    if (!game || game.gameMode !== 'MULTIPLAYER' || game.result === 'IN_PROGRESS') return;
+    if (!game || (game.gameMode !== 'MULTIPLAYER' && game.gameMode !== 'TOURNAMENT') || game.result === 'IN_PROGRESS') return;
+
+    if (game.tournamentId) {
+      socket.emit('game:error', { message: 'Completed tournament matches cannot be replayed' });
+      return;
+    }
 
     const room = await this.ensureRoomWithUsernames(game);
     if (user.id !== room.whitePlayerId && user.id !== room.blackPlayerId) {
@@ -707,7 +716,12 @@ export class GameRoomManager {
 
     await this.runWithGameLock(gameId, async () => {
       const game = await Game.findById(gameId);
-      if (!game || game.gameMode !== 'MULTIPLAYER' || game.result === 'IN_PROGRESS') return;
+      if (!game || (game.gameMode !== 'MULTIPLAYER' && game.gameMode !== 'TOURNAMENT') || game.result === 'IN_PROGRESS') return;
+
+      if (game.tournamentId) {
+        socket.emit('game:error', { message: 'Completed tournament matches cannot be replayed' });
+        return;
+      }
 
       const room = await this.ensureRoomWithUsernames(game);
 

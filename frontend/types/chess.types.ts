@@ -47,7 +47,8 @@ export interface GameDTO {
   whiteIsAI: boolean;
   blackIsAI: boolean;
   aiLevel: AiDifficulty | null;
-  gameMode: 'AI' | 'MULTIPLAYER' | 'PRACTICE';
+  gameMode: 'AI' | 'MULTIPLAYER' | 'TOURNAMENT' | 'PRACTICE';
+  tournamentId?: string | null;
   initialFen: string;
   currentFen: string;
   moves: MoveHistoryItem[];

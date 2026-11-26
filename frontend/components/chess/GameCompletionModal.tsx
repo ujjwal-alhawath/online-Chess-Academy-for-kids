@@ -9,6 +9,7 @@ interface GameCompletionModalProps {
   playerColor: 'white' | 'black';
   onClose: () => void;
   isMultiplayer?: boolean;
+  tournamentId?: string | null;
   onRequestRematch?: () => void;
   onAcceptRematch?: () => void;
   rematchOfferReceived?: boolean;
@@ -22,6 +23,7 @@ export const GameCompletionModal: React.FC<GameCompletionModalProps> = ({
   playerColor,
   onClose,
   isMultiplayer = false,
+  tournamentId = null,
   onRequestRematch,
   onAcceptRematch,
   rematchOfferReceived = false,
@@ -103,33 +105,43 @@ export const GameCompletionModal: React.FC<GameCompletionModalProps> = ({
 
         {/* Action Buttons */}
         <div className="flex flex-col gap-2.5 pt-2">
-          {isMultiplayer && (
-            <>
-              {rematchOfferReceived ? (
-                <button
-                  type="button"
-                  onClick={onAcceptRematch}
-                  className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md shadow-emerald-500/25 transition-all hover:scale-[1.02] active:scale-[0.98] animate-pulse"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Accept Opponent’s Rematch Request! ⚔️</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={rematchOfferSent}
-                  onClick={onRequestRematch}
-                  className={`w-full inline-flex items-center justify-center gap-2 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md transition-all ${
-                    rematchOfferSent
-                      ? 'bg-slate-400 cursor-not-allowed opacity-80'
-                      : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/25 hover:scale-[1.02] active:scale-[0.98]'
-                  }`}
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>{rematchOfferSent ? 'Rematch Request Sent... Waiting' : 'Request Rematch With Opponent ⚔️'}</span>
-                </button>
-              )}
-            </>
+          {tournamentId ? (
+            <Link
+              href={`/tournaments/${tournamentId}`}
+              className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-600 hover:to-amber-500 text-slate-950 font-black text-xs py-3.5 px-4 rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <Trophy className="w-4 h-4" />
+              <span>Return to Tournament Bracket 🏆</span>
+            </Link>
+          ) : (
+            isMultiplayer && (
+              <>
+                {rematchOfferReceived ? (
+                  <button
+                    type="button"
+                    onClick={onAcceptRematch}
+                    className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md shadow-emerald-500/25 transition-all hover:scale-[1.02] active:scale-[0.98] animate-pulse"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Accept Opponent’s Rematch Request! ⚔️</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={rematchOfferSent}
+                    onClick={onRequestRematch}
+                    className={`w-full inline-flex items-center justify-center gap-2 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md transition-all ${
+                      rematchOfferSent
+                        ? 'bg-slate-400 cursor-not-allowed opacity-80'
+                        : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/25 hover:scale-[1.02] active:scale-[0.98]'
+                    }`}
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>{rematchOfferSent ? 'Rematch Request Sent... Waiting' : 'Request Rematch With Opponent ⚔️'}</span>
+                  </button>
+                )}
+              </>
+            )
           )}
 
           <Link

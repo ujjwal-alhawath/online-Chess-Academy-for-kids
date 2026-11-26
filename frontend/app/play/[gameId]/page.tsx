@@ -547,7 +547,9 @@ export default function PlayArenaPage() {
                   <span>Match Details</span>
                 </span>
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  {game?.gameMode === 'MULTIPLAYER'
+                  {game?.tournamentId
+                    ? 'Tournament Match'
+                    : game?.gameMode === 'MULTIPLAYER'
                     ? 'Online 10+0'
                     : game?.gameMode === 'AI'
                     ? 'AI Match'
@@ -634,6 +636,7 @@ export default function PlayArenaPage() {
         playerColor={boardOrientation}
         onClose={() => setShowCompletionModal(false)}
         isMultiplayer={isMultiplayer}
+        tournamentId={game?.tournamentId || null}
         onRequestRematch={requestRematch}
         onAcceptRematch={acceptRematch}
         rematchOfferReceived={rematchOfferReceived}

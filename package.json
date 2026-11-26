@@ -12,7 +12,8 @@
     "build:frontend": "npm --prefix frontend run build",
     "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
     "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
-    "p7:verify": "npm --prefix backend run p7:verify"
+    "p7:verify": "npm --prefix backend run p7:verify",
+    "p8:verify": "npm --prefix backend run p8:verify"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
