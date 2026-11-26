@@ -20,6 +20,16 @@ export interface MakeMoveParams {
   from: string;
   to: string;
   promotion?: 'q' | 'r' | 'b' | 'n';
+  timeRemaining?: number;
+  whiteTimeRemainingMs?: number;
+  blackTimeRemainingMs?: number;
+}
+
+function createGameError(message: string, statusCode: number, code: string): Error {
+  const err = new Error(message);
+  (err as unknown as { statusCode: number; code: string }).statusCode = statusCode;
+  (err as unknown as { statusCode: number; code: string }).code = code;
+  return err;
 }
 
 export class GameService {
@@ -88,6 +98,130 @@ export class GameService {
   }
 
   /**
+   * Create a new real-time multiplayer game between two authenticated students.
+   */
+  static async createMultiplayerGame(params: {
+    whitePlayerId: string;
+    blackPlayerId: string;
+    initialMinutes?: number;
+    incrementSeconds?: number;
+  }): Promise<IGame> {
+    const { whitePlayerId, blackPlayerId, initialMinutes = 10, incrementSeconds = 0 } = params;
+    const initialFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const initialMs = initialMinutes * 60 * 1000;
+
+    const game = await Game.create({
+      whitePlayerId: new Types.ObjectId(whitePlayerId),
+      blackPlayerId: new Types.ObjectId(blackPlayerId),
+      whiteIsAI: false,
+      blackIsAI: false,
+      aiLevel: null,
+      gameMode: 'MULTIPLAYER',
+      timeControl: {
+        initialMinutes,
+        incrementSeconds,
+      },
+      whiteTimeRemainingMs: initialMs,
+      blackTimeRemainingMs: initialMs,
+      initialFen,
+      currentFen: initialFen,
+      moves: [],
+      pgn: '',
+      result: 'IN_PROGRESS',
+      terminationReason: null,
+      startedAt: new Date(),
+      completedAt: null,
+    });
+
+    return game;
+  }
+
+  /**
+   * Safe, idempotent gamification & match stats awarding for multiplayer games.
+   */
+  static async handleMultiplayerRewards(game: IGame): Promise<void> {
+    if (game.result === 'IN_PROGRESS' || game.gameMode !== 'MULTIPLAYER') {
+      return;
+    }
+
+    const gameIdStr = game._id.toString();
+
+    // 1. Process White Player
+    if (game.whitePlayerId) {
+      const whiteStudent = await StudentProfile.findOne({ userId: game.whitePlayerId });
+      if (whiteStudent) {
+        const finishRes = await GamificationService.awardXp(
+          whiteStudent._id,
+          25,
+          'Completed multiplayer chess match',
+          'MULTIPLAYER_GAME_FINISH',
+          gameIdStr
+        );
+
+        if (game.result === 'WHITE_WON') {
+          await GamificationService.awardXp(
+            whiteStudent._id,
+            50,
+            'Victory in multiplayer chess match',
+            'MULTIPLAYER_GAME_WIN',
+            gameIdStr
+          );
+        }
+
+        if (!finishRes.duplicatePrevented) {
+          whiteStudent.gamesPlayed += 1;
+          if (game.result === 'WHITE_WON') {
+            whiteStudent.gamesWon += 1;
+          } else if (game.result === 'DRAW') {
+            whiteStudent.gamesDrawn += 1;
+          } else {
+            whiteStudent.gamesLost += 1;
+          }
+          await whiteStudent.save();
+          await GamificationService.recordStudentActivity(whiteStudent._id);
+        }
+      }
+    }
+
+    // 2. Process Black Player
+    if (game.blackPlayerId) {
+      const blackStudent = await StudentProfile.findOne({ userId: game.blackPlayerId });
+      if (blackStudent) {
+        const finishRes = await GamificationService.awardXp(
+          blackStudent._id,
+          25,
+          'Completed multiplayer chess match',
+          'MULTIPLAYER_GAME_FINISH',
+          gameIdStr
+        );
+
+        if (game.result === 'BLACK_WON') {
+          await GamificationService.awardXp(
+            blackStudent._id,
+            50,
+            'Victory in multiplayer chess match',
+            'MULTIPLAYER_GAME_WIN',
+            gameIdStr
+          );
+        }
+
+        if (!finishRes.duplicatePrevented) {
+          blackStudent.gamesPlayed += 1;
+          if (game.result === 'BLACK_WON') {
+            blackStudent.gamesWon += 1;
+          } else if (game.result === 'DRAW') {
+            blackStudent.gamesDrawn += 1;
+          } else {
+            blackStudent.gamesLost += 1;
+          }
+          await blackStudent.save();
+          await GamificationService.recordStudentActivity(blackStudent._id);
+        }
+      }
+    }
+  }
+
+  /**
    * Retrieve game by ID, with participant/admin authorization check.
    */
   static async getGameById(gameId: string, userId: string, userRole?: string): Promise<IGame> {
@@ -132,69 +266,75 @@ export class GameService {
       to: string;
       piece: string;
       promotion?: string;
+      timeRemaining?: number;
     };
     isTerminal: boolean;
     result: string;
+    nextTurn: 'w' | 'b';
   }> {
-    const { gameId, userId, from, to, promotion } = params;
+    const {
+      gameId,
+      userId,
+      from,
+      to,
+      promotion,
+      timeRemaining,
+      whiteTimeRemainingMs,
+      blackTimeRemainingMs,
+    } = params;
 
     if (!Types.ObjectId.isValid(gameId)) {
-      const err = new Error('Invalid game ID format');
-      (err as unknown as { statusCode: number }).statusCode = 400;
-      throw err;
+      throw createGameError('Invalid game ID format', 400, 'INVALID_GAME');
     }
 
     const game = await Game.findById(gameId);
     if (!game) {
-      const err = new Error('Game not found');
-      (err as unknown as { statusCode: number }).statusCode = 404;
-      throw err;
+      throw createGameError('Game not found', 404, 'INVALID_GAME');
     }
 
     if (game.result !== 'IN_PROGRESS') {
-      const err = new Error(`Game has already finished with result: ${game.result}`);
-      (err as unknown as { statusCode: number }).statusCode = 400;
-      throw err;
+      throw createGameError(
+        `Game has already finished with result: ${game.result}`,
+        400,
+        'GAME_FINISHED'
+      );
     }
 
-    // 1. Reconstruct current chess state
-    const chess = new Chess(game.currentFen);
-    const turn = chess.turn(); // 'w' | 'b'
-
-    // 2. Validate current turn authorization
+    // 1. Validate participant authorization before checking turns
     const isWhite = game.whitePlayerId?.toString() === userId;
     const isBlack = game.blackPlayerId?.toString() === userId;
 
-    if (turn === 'w') {
+    if (!isWhite && !isBlack) {
+      throw createGameError('You are not a participant in this game', 403, 'NOT_PARTICIPANT');
+    }
+
+    // 2. Reconstruct current chess state
+    const chess = new Chess(game.currentFen);
+    const turn = chess.turn(); // 'w' | 'b'
+
+    // 3. Validate current turn authorization
+    if (game.gameMode === 'PRACTICE' && isWhite) {
+      // Single-player local pass-and-play sandbox allows white owner to play both sides
+    } else if (turn === 'w') {
       if (game.whiteIsAI) {
-        // AI turn: any participant in the game can relay AI move, or it's verified as AI
         if (!isBlack) {
-          const err = new Error('It is not your turn to submit this move');
-          (err as unknown as { statusCode: number }).statusCode = 403;
-          throw err;
+          throw createGameError('It is not your turn to submit this move', 403, 'NOT_YOUR_TURN');
         }
       } else if (!isWhite) {
-        const err = new Error('It is White’s turn to move');
-        (err as unknown as { statusCode: number }).statusCode = 403;
-        throw err;
+        throw createGameError('It is White’s turn to move', 403, 'NOT_YOUR_TURN');
       }
     } else {
       // turn === 'b'
       if (game.blackIsAI) {
-        // AI turn: white player relaying AI move
         if (!isWhite) {
-          const err = new Error('It is not your turn to submit this move');
-          (err as unknown as { statusCode: number }).statusCode = 403;
-          throw err;
+          throw createGameError('It is not your turn to submit this move', 403, 'NOT_YOUR_TURN');
         }
       } else if (!isBlack) {
-        const err = new Error('It is Black’s turn to move');
-        (err as unknown as { statusCode: number }).statusCode = 403;
-        throw err;
+        throw createGameError('It is Black’s turn to move', 403, 'NOT_YOUR_TURN');
       }
     }
 
-    // 3. Authoritative chess rule validation
+    // 4. Authoritative chess rule validation
     let moveResult;
     try {
       moveResult = chess.move({
@@ -203,23 +343,25 @@ export class GameService {
         promotion: promotion || undefined,
       });
     } catch {
-      const err = new Error(`Illegal chess move from ${from} to ${to}`);
-      (err as unknown as { statusCode: number }).statusCode = 400;
-      throw err;
+      throw createGameError(`Illegal chess move from ${from} to ${to}`, 400, 'ILLEGAL_MOVE');
     }
 
     if (!moveResult) {
-      const err = new Error(`Illegal chess move from ${from} to ${to}`);
-      (err as unknown as { statusCode: number }).statusCode = 400;
-      throw err;
+      throw createGameError(`Illegal chess move from ${from} to ${to}`, 400, 'ILLEGAL_MOVE');
     }
 
-    // 4. Update authoritative board state
+    // 5. Update authoritative board state & optional clock snapshots
     const newFen = chess.fen();
     const newPgn = chess.pgn();
 
     game.currentFen = newFen;
     game.pgn = newPgn;
+    if (whiteTimeRemainingMs !== undefined) {
+      game.whiteTimeRemainingMs = whiteTimeRemainingMs;
+    }
+    if (blackTimeRemainingMs !== undefined) {
+      game.blackTimeRemainingMs = blackTimeRemainingMs;
+    }
     game.moves.push({
       moveNumber: game.moves.length + 1,
       from: moveResult.from,
@@ -227,9 +369,10 @@ export class GameService {
       piece: moveResult.piece,
       san: moveResult.san,
       promotion: moveResult.promotion,
+      ...(timeRemaining !== undefined ? { timeRemaining } : {}),
     });
 
-    // 5. Evaluate terminal game states
+    // 6. Evaluate terminal game states
     let isTerminal = false;
     if (chess.isCheckmate()) {
       isTerminal = true;
@@ -297,6 +440,8 @@ export class GameService {
           await GamificationService.recordStudentActivity(student._id);
         }
       }
+    } else if (isTerminal && game.gameMode === 'MULTIPLAYER') {
+      await GameService.handleMultiplayerRewards(game);
     }
 
     await game.populate('whitePlayerId', 'username email');
@@ -310,9 +455,11 @@ export class GameService {
         to: moveResult.to,
         piece: moveResult.piece,
         promotion: moveResult.promotion,
+        ...(timeRemaining !== undefined ? { timeRemaining } : {}),
       },
       isTerminal,
       result: game.result,
+      nextTurn: chess.turn(),
     };
   }
 
@@ -374,6 +521,8 @@ export class GameService {
 
         await GamificationService.recordStudentActivity(student._id);
       }
+    } else if (game.gameMode === 'MULTIPLAYER') {
+      await GameService.handleMultiplayerRewards(game);
     }
 
     return game;

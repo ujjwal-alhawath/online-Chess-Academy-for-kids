@@ -41,6 +41,8 @@ export interface IGame extends Document {
   result: GameResult;
   terminationReason: TerminationReason | null;
   tournamentId: Types.ObjectId | null;
+  whiteTimeRemainingMs: number;
+  blackTimeRemainingMs: number;
   startedAt: Date;
   completedAt: Date | null;
   createdAt: Date;
@@ -146,6 +148,14 @@ const gameSchema = new Schema<IGame>(
       ref: 'Tournament',
       default: null,
       index: true,
+    },
+    whiteTimeRemainingMs: {
+      type: Number,
+      default: 600000, // 10 minutes default in ms
+    },
+    blackTimeRemainingMs: {
+      type: Number,
+      default: 600000,
     },
     startedAt: {
       type: Date,

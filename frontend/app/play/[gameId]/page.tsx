@@ -9,21 +9,25 @@ import {
   History,
   LayoutDashboard,
   Bot,
-  User,
-  Shield,
   AlertCircle,
-  RefreshCw,
   Trophy,
+  Wifi,
+  WifiOff,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { GameService } from '@/services/game.service';
 import { useStockfish } from '@/hooks/useStockfish';
+import { useMultiplayerGame } from '@/hooks/useMultiplayerGame';
 import {
   ChessBoard,
   MoveHistory,
   GameStatusBanner,
   GameControls,
   GameCompletionModal,
+  ChessClock,
 } from '@/components/chess';
 import { GameDTO, BoardOrientation, PieceColor, AiDifficulty } from '@/types/chess.types';
 
@@ -33,9 +37,9 @@ export default function PlayArenaPage() {
   const gameId = params.gameId as string;
 
   const { user, isLoading: isAuthLoading } = useAuth();
-  const { isThinking, engineError, getAiMove } = useStockfish();
+  const { isThinking, getAiMove } = useStockfish();
 
-  const [game, setGame] = useState<GameDTO | null>(null);
+  const [initialGame, setInitialGame] = useState<GameDTO | null>(null);
   const [boardOrientation, setBoardOrientation] = useState<BoardOrientation>('white');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -54,7 +58,16 @@ export default function PlayArenaPage() {
     return String(player);
   };
 
-  // Load authoritative game state
+  // Helper to extract username
+  const getPlayerUsername = (player: unknown, defaultName: string): string => {
+    if (!player) return defaultName;
+    if (typeof player === 'object' && 'username' in (player as Record<string, unknown>)) {
+      return String((player as { username: unknown }).username);
+    }
+    return defaultName;
+  };
+
+  // 1. Initial Load of Game Details from REST
   const loadGame = useCallback(async () => {
     if (!gameId) return;
     try {
@@ -62,9 +75,9 @@ export default function PlayArenaPage() {
       setErrorMessage(null);
       const res = await GameService.getGame(gameId);
       if (res.success && res.game) {
-        setGame(res.game);
+        setInitialGame(res.game);
 
-        // Determine player color and orientation
+        // Determine orientation
         const isUserBlack = Boolean(user && getPlayerId(res.game.blackPlayerId) === user.id);
         if (isUserBlack) {
           setBoardOrientation('black');
@@ -97,7 +110,49 @@ export default function PlayArenaPage() {
     }
   }, [user, gameId, loadGame]);
 
-  // Determine current player perspective
+  // 2. Real-Time Multiplayer Hook
+  const isMultiplayer = initialGame?.gameMode === 'MULTIPLAYER';
+
+  const {
+    game: mpGame,
+    playerColor: mpPlayerColor,
+    connectionState,
+    whiteClock,
+    blackClock,
+    opponentDisconnected,
+    opponentJustReconnected,
+    graceSecondsLeft,
+    moveError: mpMoveError,
+    rematchOfferReceived,
+    rematchOfferSent,
+    sendMove: sendMpMove,
+    resign: resignMp,
+    requestRematch,
+    acceptRematch,
+  } = useMultiplayerGame({
+    gameId,
+    userId: user?.id || '',
+    enabled: isMultiplayer,
+    initialGame,
+    onGameEnded: () => {
+      setShowCompletionModal(true);
+    },
+    onRematchCreated: (newGameId) => {
+      router.push(`/play/${newGameId}`);
+    },
+  });
+
+  // Effective game state (use socket-synchronized game if multiplayer, else initial REST game)
+  const game = isMultiplayer ? mpGame || initialGame : initialGame;
+
+  // Sync orientation from multiplayer hook
+  useEffect(() => {
+    if (isMultiplayer && mpPlayerColor) {
+      setBoardOrientation(mpPlayerColor);
+    }
+  }, [isMultiplayer, mpPlayerColor]);
+
+  // Determine participant colors
   const isHumanWhite = Boolean(user && getPlayerId(game?.whitePlayerId) === user.id);
   const isHumanBlack = Boolean(user && getPlayerId(game?.blackPlayerId) === user.id);
   const humanColor: PieceColor = isHumanWhite ? 'w' : isHumanBlack ? 'b' : 'w';
@@ -113,7 +168,7 @@ export default function PlayArenaPage() {
     game?.result === 'IN_PROGRESS' &&
     ((game.whiteIsAI && currentTurn === 'w') || (game.blackIsAI && currentTurn === 'b'));
 
-  // Trigger AI move when it is AI's turn
+  // Stockfish AI turn handler (for AI mode)
   const executeAiTurn = useCallback(
     async (fenToAnalyze: string, difficulty: AiDifficulty) => {
       if (isAiMovingRef.current) return;
@@ -122,7 +177,6 @@ export default function PlayArenaPage() {
       try {
         let bestMove = await getAiMove(fenToAnalyze, difficulty);
         if (!bestMove) {
-          // Instant safe legal move fallback using chess.js if worker dropped
           const fallbackChess = new Chess(fenToAnalyze);
           const legalMoves = fallbackChess.moves({ verbose: true });
           if (legalMoves.length > 0) {
@@ -143,7 +197,7 @@ export default function PlayArenaPage() {
           });
 
           if (moveRes.success && moveRes.game) {
-            setGame(moveRes.game);
+            setInitialGame(moveRes.game);
             if (moveRes.isTerminal) {
               setShowCompletionModal(true);
             }
@@ -165,7 +219,6 @@ export default function PlayArenaPage() {
   useEffect(() => {
     if (isAiTurn && gameResult === 'IN_PROGRESS' && gameCurrentFen && !isAiMovingRef.current) {
       const diff = (gameAiLevel as AiDifficulty) || 'MEDIUM';
-      // Brief human-like pause before AI makes move
       const timer = setTimeout(() => {
         executeAiTurn(gameCurrentFen, diff);
       }, 350);
@@ -174,18 +227,34 @@ export default function PlayArenaPage() {
     }
   }, [isAiTurn, gameCurrentFen, gameResult, gameAiLevel, executeAiTurn]);
 
-  // Player move submission
+  // Unified move submission handler
   const handlePlayerMove = async (move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
     if (isSubmittingMove || isThinking || !game || game.result !== 'IN_PROGRESS') return;
 
+    if (isMultiplayer) {
+      if (connectionState !== 'connected') {
+        setErrorMessage('Connection lost. Waiting to reconnect before making moves.');
+        return;
+      }
+      // Check turn before transmitting
+      const isMyTurn = (boardOrientation === 'white' && currentTurn === 'w') || (boardOrientation === 'black' && currentTurn === 'b');
+      if (!isMyTurn) {
+        setErrorMessage('It is not your turn to move');
+        return;
+      }
+      setErrorMessage(null);
+      sendMpMove(move);
+      return;
+    }
+
+    // AI or Practice mode
     setIsSubmittingMove(true);
     setErrorMessage(null);
 
     try {
       const res = await GameService.makeMove(gameId, move);
       if (res.success && res.game) {
-        setGame(res.game);
-
+        setInitialGame(res.game);
         if (res.isTerminal) {
           setShowCompletionModal(true);
         }
@@ -197,14 +266,19 @@ export default function PlayArenaPage() {
     }
   };
 
-  // Player resignation
+  // Resignation handler
   const handleResign = async () => {
     if (!game || game.result !== 'IN_PROGRESS') return;
+
+    if (isMultiplayer) {
+      resignMp();
+      return;
+    }
 
     try {
       const res = await GameService.resign(gameId);
       if (res.success && res.game) {
-        setGame(res.game);
+        setInitialGame(res.game);
         setShowCompletionModal(true);
       }
     } catch (err) {
@@ -254,6 +328,26 @@ export default function PlayArenaPage() {
   const lastMove = game?.moves && game.moves.length > 0 ? game.moves[game.moves.length - 1] : undefined;
   const isTerminal = game?.result !== 'IN_PROGRESS';
 
+  const whitePlayerName = game?.whiteIsAI ? 'Robot (AI)' : getPlayerUsername(game?.whitePlayerId, 'White Player');
+  const blackPlayerName = game?.blackIsAI ? 'Robot (AI)' : getPlayerUsername(game?.blackPlayerId, 'Black Player');
+
+  const topClockColor = boardOrientation === 'white' ? 'black' : 'white';
+  const bottomClockColor = boardOrientation === 'white' ? 'white' : 'black';
+  const topClockTime = boardOrientation === 'white' ? blackClock : whiteClock;
+  const bottomClockTime = boardOrientation === 'white' ? whiteClock : blackClock;
+  const topClockName = boardOrientation === 'white' ? blackPlayerName : whitePlayerName;
+  const bottomClockName = boardOrientation === 'white' ? whitePlayerName : blackPlayerName;
+
+  const isTopActive = isMultiplayer && !isTerminal && (
+    (boardOrientation === 'white' && currentTurn === 'b') ||
+    (boardOrientation === 'black' && currentTurn === 'w')
+  );
+
+  const isBottomActive = isMultiplayer && !isTerminal && (
+    (boardOrientation === 'white' && currentTurn === 'w') ||
+    (boardOrientation === 'black' && currentTurn === 'b')
+  );
+
   return (
     <div className="min-h-screen bg-slate-100/70 pb-16">
       {/* Top Navigation */}
@@ -273,7 +367,37 @@ export default function PlayArenaPage() {
             </div>
           </Link>
 
+          {/* Connection Status Badge (for Multiplayer) */}
           <div className="flex items-center gap-3">
+            {isMultiplayer && (
+              <div
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black border ${
+                  connectionState === 'connected'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                    : connectionState === 'reconnecting' || connectionState === 'connecting'
+                    ? 'bg-amber-50 text-amber-700 border-amber-300 animate-pulse'
+                    : 'bg-rose-50 text-rose-700 border-rose-300'
+                }`}
+              >
+                {connectionState === 'connected' ? (
+                  <>
+                    <Wifi className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Connected</span>
+                  </>
+                ) : connectionState === 'reconnecting' || connectionState === 'connecting' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span>Reconnecting...</span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="w-3.5 h-3.5" />
+                    <span>Disconnected</span>
+                  </>
+                )}
+              </div>
+            )}
+
             <Link
               href="/games"
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors"
@@ -295,15 +419,63 @@ export default function PlayArenaPage() {
 
       {/* Main Chess Arena */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6">
-        {errorMessage && (
+        {/* Local Connection Lost / Reconnecting Banner */}
+        {isMultiplayer && !isTerminal && connectionState !== 'connected' && (
+          <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 text-xs font-extrabold flex items-center justify-between gap-3 animate-in fade-in">
+            <div className="flex items-center space-x-2">
+              <WifiOff className="w-5 h-5 text-rose-600 animate-pulse shrink-0" />
+              <div>
+                <p className="font-black text-sm">
+                  {connectionState === 'reconnecting' || connectionState === 'connecting'
+                    ? 'Reconnecting to Match Server...'
+                    : 'Connection Lost'}
+                </p>
+                <p className="text-rose-800 font-medium">
+                  Board input is paused while we reconnect and resync your authoritative game state.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Opponent Reconnected Banner */}
+        {isMultiplayer && opponentJustReconnected && !opponentDisconnected && !isTerminal && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-extrabold flex items-center gap-2 animate-in fade-in">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Opponent reconnected! Match resumed.</span>
+          </div>
+        )}
+
+        {/* Opponent Disconnect Alert Banner */}
+        {isMultiplayer && opponentDisconnected && !isTerminal && (
+          <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-xs font-extrabold flex items-center justify-between gap-3 animate-in fade-in">
+            <div className="flex items-center space-x-2">
+              <AlertTriangle className="w-5 h-5 text-amber-600 animate-pulse shrink-0" />
+              <div>
+                <p className="font-black text-sm">Opponent disconnected</p>
+                <p className="text-amber-800 font-medium">
+                  Waiting 30-second reconnection grace period before the match is awarded to you.
+                </p>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="font-mono text-base font-black bg-amber-200 px-3 py-1 rounded-xl text-amber-900">
+                {graceSecondsLeft}s
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Move / Error Banner */}
+        {(errorMessage || mpMoveError) && (
           <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold text-center">
-            {errorMessage}
+            {errorMessage || mpMoveError}
           </div>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-          {/* Left Column: Board + Status + Controls (7 cols on lg) */}
-          <div className="lg:col-span-7 space-y-4">
+          {/* Left Column: Clocks + Board + Status + Controls (7 cols on lg) */}
+          <div className="lg:col-span-7 space-y-3 sm:space-y-4">
             {/* Game Status Banner */}
             <GameStatusBanner
               turn={currentTurn}
@@ -324,22 +496,44 @@ export default function PlayArenaPage() {
               }
             />
 
-            {/* Reusable ChessBoard */}
+            {/* Top Clock (Opponent) */}
+            {isMultiplayer && (
+              <ChessClock
+                timeMs={topClockTime}
+                isActive={isTopActive}
+                playerName={topClockName}
+                playerColor={topClockColor}
+                isCurrentUser={false}
+              />
+            )}
+
+            {/* Authoritative ChessBoard */}
             <ChessBoard
               fen={currentFen}
               orientation={boardOrientation}
-              playerColor={isAiGame ? humanColor : undefined}
-              disabled={isTerminal || isAiTurn || isSubmittingMove}
+              playerColor={isAiGame ? humanColor : isMultiplayer ? (boardOrientation === 'white' ? 'w' : 'b') : undefined}
+              disabled={isTerminal || isAiTurn || isSubmittingMove || (isMultiplayer && connectionState !== 'connected')}
               lastMove={lastMove ? { from: lastMove.from, to: lastMove.to } : undefined}
               onMove={handlePlayerMove}
             />
+
+            {/* Bottom Clock (Current Player) */}
+            {isMultiplayer && (
+              <ChessClock
+                timeMs={bottomClockTime}
+                isActive={isBottomActive}
+                playerName={bottomClockName}
+                playerColor={bottomClockColor}
+                isCurrentUser={true}
+              />
+            )}
 
             {/* Game Controls: Flip, Resign, New Game */}
             <GameControls
               onFlipBoard={() => setBoardOrientation((prev) => (prev === 'white' ? 'black' : 'white'))}
               onResign={handleResign}
               isTerminal={isTerminal}
-              disabled={isSubmittingMove || isThinking}
+              disabled={isSubmittingMove || isThinking || (isMultiplayer && connectionState !== 'connected')}
             />
           </div>
 
@@ -347,9 +541,18 @@ export default function PlayArenaPage() {
           <div className="lg:col-span-5 space-y-4">
             {/* Match Information Card */}
             <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
-              <h4 className="font-black text-slate-900 text-sm flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-500" />
-                <span>Match Participants</span>
+              <h4 className="font-black text-slate-900 text-sm flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-500" />
+                  <span>Match Details</span>
+                </span>
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  {game?.gameMode === 'MULTIPLAYER'
+                    ? 'Online 10+0'
+                    : game?.gameMode === 'AI'
+                    ? 'AI Match'
+                    : 'Practice'}
+                </span>
               </h4>
 
               <div className="grid grid-cols-2 gap-3 pt-1">
@@ -366,7 +569,7 @@ export default function PlayArenaPage() {
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold text-slate-400 uppercase">White</p>
                       <p className="font-black text-xs text-slate-900 truncate">
-                        {game?.whiteIsAI ? 'Robot (AI)' : game?.whitePlayerId?.username || 'Player 1'}
+                        {whitePlayerName}
                       </p>
                     </div>
                   </div>
@@ -385,7 +588,7 @@ export default function PlayArenaPage() {
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold text-slate-400 uppercase">Black</p>
                       <p className="font-black text-xs text-slate-900 truncate">
-                        {game?.blackIsAI ? 'Robot (AI)' : game?.blackPlayerId?.username || 'Player 2'}
+                        {blackPlayerName}
                       </p>
                     </div>
                   </div>
@@ -400,6 +603,18 @@ export default function PlayArenaPage() {
                   </span>
                   <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                     +75 Max XP
+                  </span>
+                </div>
+              )}
+
+              {isMultiplayer && (
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 text-slate-500">
+                  <span className="flex items-center gap-1 font-bold text-slate-600">
+                    <Clock className="w-4 h-4 text-brand-600" />
+                    <span>Time: 10 Min Blitz</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                    +25 XP Finish / +50 XP Win
                   </span>
                 </div>
               )}
@@ -418,8 +633,12 @@ export default function PlayArenaPage() {
         terminationReason={game?.terminationReason || null}
         playerColor={boardOrientation}
         onClose={() => setShowCompletionModal(false)}
+        isMultiplayer={isMultiplayer}
+        onRequestRematch={requestRematch}
+        onAcceptRematch={acceptRematch}
+        rematchOfferReceived={rematchOfferReceived}
+        rematchOfferSent={rematchOfferSent}
       />
     </div>
   );
 }
-

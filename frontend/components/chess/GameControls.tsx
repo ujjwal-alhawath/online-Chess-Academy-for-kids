@@ -65,7 +65,7 @@ export const GameControls: React.FC<GameControlsProps> = ({
             <div className="space-y-1">
               <h3 className="text-lg font-black text-slate-900">End this match?</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                It’s okay to pause or try again! You’ll still receive <strong className="text-slate-900">+25 XP</strong> for completing this practice match.
+                It’s okay to pause or try again! You’ll still receive <strong className="text-slate-900">+25 XP</strong> for completing this match.
               </p>
             </div>
 

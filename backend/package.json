@@ -14,7 +14,8 @@
     "auth:verify": "tsx src/scripts/verifyAuth.ts",
     "p4:verify": "tsx src/scripts/verifyPhase4.ts",
     "p5:verify": "tsx src/scripts/verifyPhase5.ts",
-    "p6:verify": "tsx src/scripts/verifyPhase6.ts"
+    "p6:verify": "tsx src/scripts/verifyPhase6.ts",
+    "p7:verify": "tsx src/scripts/verifyPhase7.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -26,6 +27,7 @@
     "express-rate-limit": "^7.5.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
+    "socket.io": "^4.8.4",
     "zod": "^3.24.1"
   },
   "devDependencies": {
@@ -38,6 +40,7 @@
     "@types/node": "^22.10.7",
     "eslint": "^9.18.0",
     "rimraf": "^6.0.1",
+    "socket.io-client": "^4.8.4",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.20.0"

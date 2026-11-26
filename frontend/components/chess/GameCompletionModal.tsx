@@ -8,6 +8,11 @@ interface GameCompletionModalProps {
   terminationReason: string | null;
   playerColor: 'white' | 'black';
   onClose: () => void;
+  isMultiplayer?: boolean;
+  onRequestRematch?: () => void;
+  onAcceptRematch?: () => void;
+  rematchOfferReceived?: boolean;
+  rematchOfferSent?: boolean;
 }
 
 export const GameCompletionModal: React.FC<GameCompletionModalProps> = ({
@@ -16,11 +21,29 @@ export const GameCompletionModal: React.FC<GameCompletionModalProps> = ({
   terminationReason,
   playerColor,
   onClose,
+  isMultiplayer = false,
+  onRequestRematch,
+  onAcceptRematch,
+  rematchOfferReceived = false,
+  rematchOfferSent = false,
 }) => {
   if (!isOpen || result === 'IN_PROGRESS') return null;
 
   const isWin = (playerColor === 'white' && result === 'WHITE_WON') || (playerColor === 'black' && result === 'BLACK_WON');
   const isDraw = result === 'DRAW';
+
+  const reasonText =
+    terminationReason === 'CHECKMATE'
+      ? 'Checkmate'
+      : terminationReason === 'RESIGNATION'
+      ? 'Resignation'
+      : terminationReason === 'TIMEOUT'
+      ? 'Clock Timeout'
+      : terminationReason === 'ABANDONED'
+      ? 'Opponent Disconnect'
+      : terminationReason === 'STALEMATE'
+      ? 'Stalemate'
+      : 'Draw';
 
   let title = 'Game Finished!';
   let subtitle = 'Great effort on the board today.';
@@ -28,15 +51,15 @@ export const GameCompletionModal: React.FC<GameCompletionModalProps> = ({
 
   if (isWin) {
     title = 'Victory, Chess Champion! 🏆';
-    subtitle = `Brilliant tactical execution! You won by ${terminationReason === 'CHECKMATE' ? 'Checkmate' : 'Resignation'}.`;
+    subtitle = `Brilliant tactical execution! You won by ${reasonText}.`;
     xpEarned = 75; // 25 finish + 50 win
   } else if (isDraw) {
     title = 'Strategic Draw! 🤝';
-    subtitle = `A balanced and hard-fought battle ended in a peaceful draw (${terminationReason || 'Draw'}).`;
+    subtitle = `A balanced and hard-fought battle ended in a peaceful draw (${reasonText}).`;
     xpEarned = 25;
   } else {
     title = 'Great Learning Effort! 🌟';
-    subtitle = 'Every game makes your tactical mind sharper. Analyze what you learned and play again!';
+    subtitle = `Every game makes your tactical mind sharper. Finished by ${reasonText}. Analyze what you learned and play again!`;
     xpEarned = 25;
   }
 
@@ -80,12 +103,41 @@ export const GameCompletionModal: React.FC<GameCompletionModalProps> = ({
 
         {/* Action Buttons */}
         <div className="flex flex-col gap-2.5 pt-2">
+          {isMultiplayer && (
+            <>
+              {rematchOfferReceived ? (
+                <button
+                  type="button"
+                  onClick={onAcceptRematch}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md shadow-emerald-500/25 transition-all hover:scale-[1.02] active:scale-[0.98] animate-pulse"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Accept Opponent’s Rematch Request! ⚔️</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={rematchOfferSent}
+                  onClick={onRequestRematch}
+                  className={`w-full inline-flex items-center justify-center gap-2 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md transition-all ${
+                    rematchOfferSent
+                      ? 'bg-slate-400 cursor-not-allowed opacity-80'
+                      : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/25 hover:scale-[1.02] active:scale-[0.98]'
+                  }`}
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{rematchOfferSent ? 'Rematch Request Sent... Waiting' : 'Request Rematch With Opponent ⚔️'}</span>
+                </button>
+              )}
+            </>
+          )}
+
           <Link
             href="/play"
             className="w-full inline-flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-black text-xs py-3.5 px-4 rounded-xl shadow-md shadow-brand-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Play Another Match</span>
+            <span>Play New Opponent</span>
           </Link>
 
           <button

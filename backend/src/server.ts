@@ -1,3 +1,4 @@
+import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -13,8 +14,11 @@ import { notFoundHandler } from './middleware/notFoundHandler';
 import { errorHandler } from './middleware/errorHandler';
 import { requireAuth } from './middleware/auth.middleware';
 import { requireRole } from './middleware/role.middleware';
+import { initSocketServer } from './socket';
 
 const app = express();
+const httpServer = http.createServer(app);
+const io = initSocketServer(httpServer);
 
 // Trust reverse proxies (Vercel, AWS, etc.) for secure cookies and IP forwarding
 app.set('trust proxy', 1);
@@ -164,8 +168,8 @@ export async function startServer() {
     console.log('[Startup] Connecting to MongoDB database...');
     await connectDatabase();
 
-    const server = app.listen(config.port, () => {
-      console.log(`[Startup] Kids Chess Academy API listening on port ${config.port} (${config.nodeEnv})`);
+    const server = httpServer.listen(config.port, () => {
+      console.log(`[Startup] Kids Chess Academy API & WebSocket server listening on port ${config.port} (${config.nodeEnv})`);
       console.log(`[Startup] Health check available at: http://localhost:${config.port}/api/health`);
     });
 
@@ -194,4 +198,5 @@ if (require.main === module) {
   startServer();
 }
 
+export { app, httpServer, io };
 export default app;

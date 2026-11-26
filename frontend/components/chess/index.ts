@@ -5,4 +5,5 @@ export * from './MoveHistory';
 export * from './GameStatusBanner';
 export * from './GameControls';
 export * from './GameCompletionModal';
+export * from './ChessClock';
 

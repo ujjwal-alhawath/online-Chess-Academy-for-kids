@@ -10,6 +10,7 @@ import {
   AuthResponse,
 } from '../services/auth.service';
 import { setAuthToken } from '../lib/api';
+import { socketService } from '../services/socket.service';
 
 interface AuthContextType {
   user: UserSummary | null;
@@ -75,6 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    socketService.disconnect();
     setAuthToken(null);
     await AuthService.logout();
     setUser(null);
