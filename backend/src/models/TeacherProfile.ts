@@ -5,6 +5,7 @@ export interface ITeacherProfile extends Document {
   displayName: string;
   title: string;
   bio: string;
+  classes: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +38,12 @@ const teacherProfileSchema = new Schema<ITeacherProfile>(
       trim: true,
       maxlength: [500, 'Bio cannot exceed 500 characters'],
     },
+    classes: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'TeacherClass',
+      },
+    ],
   },
   {
     timestamps: true,

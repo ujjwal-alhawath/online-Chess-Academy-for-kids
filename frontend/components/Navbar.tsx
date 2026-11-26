@@ -2,19 +2,70 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Crown, Sparkles, Shield, User, Menu, X, LayoutDashboard } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import {
+  Crown,
+  Sparkles,
+  User,
+  Menu,
+  X,
+  LayoutDashboard,
+  LogOut,
+  GraduationCap,
+  Shield,
+} from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 
 export function Navbar() {
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, profile } = useAuth();
+  const { user, profile, logout } = useAuth();
+
+  const homeHref =
+    user?.role === 'TEACHER'
+      ? '/teacher'
+      : user?.role === 'PARENT'
+        ? '/parent'
+        : '/dashboard';
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      setMobileMenuOpen(false);
+      router.push('/login');
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+  };
+
+  const navLinks =
+    user?.role === 'TEACHER'
+      ? [
+          { href: '/teacher', label: 'Teacher Hub' },
+          { href: '/teacher/classes', label: 'My Classes' },
+          { href: '/learn', label: 'Curriculum' },
+          { href: '/puzzles', label: 'Puzzles' },
+          { href: '/tournaments', label: 'Tournaments' },
+        ]
+      : user?.role === 'PARENT'
+        ? [
+            { href: '/parent', label: 'Family Hub' },
+            { href: '/tournaments', label: 'Tournaments' },
+          ]
+        : [
+            ...(user ? [{ href: '/dashboard', label: 'Dashboard' }] : []),
+            { href: '/learn', label: 'Curriculum' },
+            { href: '/puzzles', label: 'Puzzles' },
+            { href: '/play', label: 'Play Chess' },
+            { href: '/tournaments', label: 'Tournaments' },
+          ];
 
   return (
-    <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-100 shadow-sm transition-all">
+    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs transition-all">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           {/* Brand Logo */}
-          <Link href="/" className="flex items-center gap-3 group">
+          <Link href={user ? homeHref : '/'} className="flex items-center gap-3 group">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-brand-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-brand-500/20 group-hover:scale-105 transition-transform">
               <Crown className="w-6 h-6 fill-current text-amber-300" />
             </div>
@@ -29,40 +80,54 @@ export function Navbar() {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
-            <Link href="/learn" className="hover:text-brand-600 transition-colors">
-              Curriculum
-            </Link>
-            <Link href="/puzzles" className="hover:text-brand-600 transition-colors">
-              Puzzles
-            </Link>
-            <Link href="/play" className="hover:text-brand-600 transition-colors">
-              Play Chess
-            </Link>
-            <Link href="/tournaments" className="hover:text-brand-600 transition-colors">
-              Tournaments
-            </Link>
-            <a href="/#features" className="hover:text-brand-600 transition-colors">
-              Features
-            </a>
-            <a href="/#how-it-works" className="hover:text-brand-600 transition-colors">
-              How It Works
-            </a>
-            <a href="/#learning" className="hover:text-brand-600 transition-colors">
-              Learning
-            </a>
+          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
+            {navLinks.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="hover:text-brand-600 transition-colors"
+              >
+                {link.label}
+              </Link>
+            ))}
+            {!user && (
+              <>
+                <a href="/#features" className="hover:text-brand-600 transition-colors">
+                  Features
+                </a>
+                <a href="/#how-it-works" className="hover:text-brand-600 transition-colors">
+                  How It Works
+                </a>
+              </>
+            )}
           </nav>
 
           {/* Action CTAs */}
           <div className="hidden lg:flex items-center gap-3">
             {user ? (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 shadow-md shadow-brand-500/25 transition-all"
-              >
-                <LayoutDashboard className="w-4 h-4" />
-                <span>Dashboard ({String(profile?.displayName || user.username)})</span>
-              </Link>
+              <>
+                <Link
+                  href={homeHref}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 shadow-md shadow-brand-500/20 transition-all"
+                >
+                  {user.role === 'TEACHER' ? (
+                    <GraduationCap className="w-4 h-4" />
+                  ) : user.role === 'PARENT' ? (
+                    <Shield className="w-4 h-4" />
+                  ) : (
+                    <LayoutDashboard className="w-4 h-4" />
+                  )}
+                  <span>{String(profile?.displayName || user.username)}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold text-slate-600 hover:text-rose-600 bg-slate-100 hover:bg-rose-50 border border-slate-200 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </>
             ) : (
               <>
                 <Link
@@ -99,79 +164,36 @@ export function Navbar() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-b border-slate-200 bg-white px-4 pt-2 pb-6 space-y-3">
-          <Link
-            href="/learn"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-bold text-brand-600 hover:bg-brand-50"
-          >
-            Curriculum
-          </Link>
-          <Link
-            href="/puzzles"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-bold text-emerald-600 hover:bg-emerald-50"
-          >
-            Tactical Puzzles
-          </Link>
-          <Link
-            href="/play"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-bold text-amber-600 hover:bg-amber-50"
-          >
-            Play Chess
-          </Link>
-          <a
-            href="/#features"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Features
-          </a>
-          <a
-            href="/#how-it-works"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            How It Works
-          </a>
-          <a
-            href="#learning"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Learning
-          </a>
-          <a
-            href="#practice"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Practice
-          </a>
-          <Link
-            href="/tournaments"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-bold text-slate-700 hover:bg-slate-50"
-          >
-            Tournaments
-          </Link>
-          <a
-            href="#progress"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Progress
-          </a>
+        <div className="md:hidden border-b border-slate-200 bg-white px-4 pt-2 pb-6 space-y-2">
+          {navLinks.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg text-base font-bold text-slate-700 hover:bg-brand-50 hover:text-brand-600"
+            >
+              {link.label}
+            </Link>
+          ))}
+
           <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
             {user ? (
-              <Link
-                href="/dashboard"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full py-2.5 rounded-xl text-center text-sm font-bold text-white bg-brand-600"
-              >
-                Go to Dashboard
-              </Link>
+              <>
+                <Link
+                  href={homeHref}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full py-2.5 rounded-xl text-center text-sm font-bold text-white bg-brand-600"
+                >
+                  Open {user.role === 'TEACHER' ? 'Teacher Hub' : user.role === 'PARENT' ? 'Family Hub' : 'Dashboard'}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full py-2.5 rounded-xl text-center text-sm font-bold text-rose-600 bg-rose-50 border border-rose-100"
+                >
+                  Sign Out
+                </button>
+              </>
             ) : (
               <>
                 <Link

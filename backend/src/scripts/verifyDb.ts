@@ -16,6 +16,9 @@ import {
   StudentBadge,
   DailyChallenge,
   EmotionReflection,
+  TeacherClass,
+  ClassMembership,
+  TeacherAssignment,
 } from '../models';
 
 async function verifyDatabase() {
@@ -45,6 +48,9 @@ async function verifyDatabase() {
       { name: 'StudentBadge', model: StudentBadge },
       { name: 'DailyChallenge', model: DailyChallenge },
       { name: 'EmotionReflection', model: EmotionReflection },
+      { name: 'TeacherClass', model: TeacherClass },
+      { name: 'ClassMembership', model: ClassMembership },
+      { name: 'TeacherAssignment', model: TeacherAssignment },
     ];
 
     for (const { name, model } of models) {

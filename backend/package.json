@@ -16,7 +16,8 @@
     "p5:verify": "tsx src/scripts/verifyPhase5.ts",
     "p6:verify": "tsx src/scripts/verifyPhase6.ts",
     "p7:verify": "tsx src/scripts/verifyPhase7.ts",
-    "p8:verify": "tsx src/scripts/verifyPhase8.ts"
+    "p8:verify": "tsx src/scripts/verifyPhase8.ts",
+    "p9:verify": "tsx src/scripts/verifyPhase9.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

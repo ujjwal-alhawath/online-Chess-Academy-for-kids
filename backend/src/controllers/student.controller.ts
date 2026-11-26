@@ -9,6 +9,7 @@ import {
   XpTransaction,
 } from '../models';
 import { GamificationService } from '../services/gamification.service';
+import { TeacherService } from '../services/teacher.service';
 
 export class StudentController {
   /**
@@ -148,6 +149,68 @@ export class StudentController {
         success: true,
         challenge: challenge || null,
         message: challenge ? undefined : 'No challenge today. Check back tomorrow!',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * List active academy classes the authenticated student is enrolled in.
+   */
+  static async getClasses(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const classes = await TeacherService.getStudentClasses(req.user!.id);
+      res.status(200).json({
+        success: true,
+        classes,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Join an active class using the teacher-provided joinCode.
+   */
+  static async joinClass(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const joined = await TeacherService.joinClassByCode(req.user!.id, req.body.joinCode);
+      res.status(200).json({
+        success: true,
+        message: `Joined "${joined.name}" successfully`,
+        class: joined,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Leave an enrolled class without deleting any learning progress.
+   */
+  static async leaveClass(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await TeacherService.leaveClass(req.user!.id, req.params.id as string);
+      res.status(200).json({
+        success: true,
+        message: 'Left class successfully',
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * View assignments across all active enrolled classes with server-derived status.
+   */
+  static async getAssignments(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const assignments = await TeacherService.getStudentAssignments(req.user!.id);
+      res.status(200).json({
+        success: true,
+        assignments,
       });
     } catch (error) {
       next(error);

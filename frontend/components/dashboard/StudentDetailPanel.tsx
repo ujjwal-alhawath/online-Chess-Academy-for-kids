@@ -1,0 +1,389 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Award,
+  BookOpen,
+  CheckCircle2,
+  Crown,
+  Flame,
+  Gamepad2,
+  Puzzle,
+  Swords,
+  Target,
+  Trophy,
+} from 'lucide-react';
+import { SafeStudentDetailResponse } from '@/types/teacher.types';
+import { StatCard } from './StatCard';
+import { XPProgress } from './XPProgress';
+import { StreakCard } from './StreakCard';
+import { BadgeShowcase } from './BadgeShowcase';
+import { ActivityFeed } from './ActivityFeed';
+
+interface StudentDetailPanelProps {
+  data: Omit<SafeStudentDetailResponse, 'success'>;
+  roleLabel?: string;
+}
+
+type DetailTab = 'OVERVIEW' | 'LEARNING' | 'CHESS' | 'BADGES';
+
+export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
+  data,
+  roleLabel = 'Academy Student',
+}) => {
+  const [activeTab, setActiveTab] = useState<DetailTab>('OVERVIEW');
+  const { student, learning, puzzles, chess, badges, recentActivity, enrolledClasses, assignments } =
+    data;
+
+  return (
+    <div className="space-y-6">
+      {/* Student Profile Summary Banner */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-brand-500 to-indigo-600 text-white text-3xl flex items-center justify-center shadow-md shrink-0">
+            {student.avatar || '♟️'}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-2xl font-black text-slate-900">{student.displayName}</h2>
+              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-100">
+                {roleLabel}
+              </span>
+              {student.username && (
+                <span className="text-xs font-semibold text-slate-400">@{student.username}</span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 font-medium mt-1">
+              Chess Rating <span className="font-black text-slate-800">{student.rating}</span> •
+              Level <span className="font-black text-slate-800">{student.level}</span> •{' '}
+              {student.xp.toLocaleString()} XP
+            </p>
+            {enrolledClasses && enrolledClasses.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {enrolledClasses.map((c) => (
+                  <span
+                    key={c.id}
+                    className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700"
+                  >
+                    {c.name} ({c.gradeLevel})
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {(['OVERVIEW', 'LEARNING', 'CHESS', 'BADGES'] as DetailTab[]).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-colors ${
+                activeTab === tab
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {tab === 'OVERVIEW'
+                ? 'Overview'
+                : tab === 'LEARNING'
+                  ? 'Lessons & Puzzles'
+                  : tab === 'CHESS'
+                    ? 'Games & Tournaments'
+                    : 'Badges'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          title="Chess Rating"
+          value={student.rating}
+          subtitle={`${student.stats.gamesPlayed} games (${student.stats.winRate}% win rate)`}
+          icon={Crown}
+          color="brand"
+        />
+        <StatCard
+          title="Lessons Completed"
+          value={`${student.stats.lessonsCompleted}/${student.stats.totalPublishedLessons}`}
+          subtitle={`${student.stats.lessonProgressPercentage}% curriculum progress`}
+          icon={BookOpen}
+          color="purple"
+        />
+        <StatCard
+          title="Tactical Puzzles"
+          value={student.stats.puzzlesSolved}
+          subtitle={`${student.stats.puzzleAccuracy}% solve accuracy (${student.stats.puzzleAttempts} tries)`}
+          icon={Puzzle}
+          color="emerald"
+        />
+        <StatCard
+          title="Practice Streak"
+          value={`${student.streak.current}d`}
+          subtitle={`Longest record: ${student.streak.longest} days`}
+          icon={Flame}
+          color="amber"
+        />
+      </div>
+
+      {activeTab === 'OVERVIEW' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2">
+              <XPProgress xpProgress={student.xpProgress} />
+            </div>
+            <StreakCard streak={student.streak} />
+          </div>
+
+          {assignments && assignments.length > 0 && (
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+              <h3 className="font-black text-slate-900 text-lg mb-4 flex items-center gap-2">
+                <Target className="w-5 h-5 text-brand-600" />
+                <span>Class Assignments</span>
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-slate-400 uppercase font-extrabold">
+                      <th className="py-2 pr-3">Assignment</th>
+                      <th className="py-2 pr-3">Class</th>
+                      <th className="py-2 pr-3">Type</th>
+                      <th className="py-2 pr-3">Due</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {assignments.map((a) => (
+                      <tr key={a.id}>
+                        <td className="py-3 pr-3 font-bold text-slate-900">{a.title}</td>
+                        <td className="py-3 pr-3 text-slate-600">{a.className}</td>
+                        <td className="py-3 pr-3 text-slate-600">{a.contentType}</td>
+                        <td className="py-3 pr-3 text-slate-500">
+                          {a.dueAt ? new Date(a.dueAt).toLocaleDateString() : 'No deadline'}
+                        </td>
+                        <td className="py-3">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                              a.studentStatus === 'COMPLETED'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : a.studentStatus === 'OVERDUE'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : a.studentStatus === 'IN_PROGRESS'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {a.studentStatus.replace('_', ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <ActivityFeed
+            activities={recentActivity}
+            title="Recent Achievements & Activity"
+            subtitle="Verified lessons, solved puzzles, games, and tournament milestones"
+          />
+        </div>
+      )}
+
+      {activeTab === 'LEARNING' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-slate-900 text-lg flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-brand-600" />
+                <span>Curriculum Lessons ({learning.completionPercentage}%)</span>
+              </h3>
+              <span className="text-xs font-bold text-slate-500">
+                {learning.completedCount} / {learning.totalPublished} completed
+              </span>
+            </div>
+
+            {learning.lessons.length === 0 ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                No lessons started yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {learning.lessons.map((lesson) => (
+                  <div
+                    key={lesson.lessonId}
+                    className="py-3 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{lesson.title}</p>
+                      <p className="text-xs text-slate-500">
+                        {lesson.category.replace(/_/g, ' ')} • {lesson.difficulty}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                        lesson.isCompleted
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {lesson.isCompleted ? 'Completed' : 'In Progress'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-slate-900 text-lg flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                <span>Recent Puzzle Attempts</span>
+              </h3>
+              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
+                {puzzles.accuracy}% Accuracy
+              </span>
+            </div>
+
+            {puzzles.recentAttempts.length === 0 ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                No puzzle attempts recorded yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {puzzles.recentAttempts.map((pa) => (
+                  <div key={pa.id} className="py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{pa.title}</p>
+                      <p className="text-xs text-slate-500">
+                        {pa.theme.replace(/_/g, ' ')} • Difficulty {pa.difficulty} •{' '}
+                        {pa.mistakes} mistakes
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                        pa.solved
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {pa.solved ? 'Solved' : 'Attempted'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'CHESS' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-slate-900 text-lg flex items-center gap-2">
+                <Gamepad2 className="w-5 h-5 text-indigo-600" />
+                <span>Recent Games</span>
+              </h3>
+              <span className="text-xs font-bold text-slate-500">
+                {chess.gamesWon}W - {chess.gamesLost}L - {chess.gamesDrawn}D
+              </span>
+            </div>
+
+            {chess.recentGames.length === 0 ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                No completed chess games yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {chess.recentGames.map((g) => (
+                  <div key={g.id} className="py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">
+                        vs {g.opponentName} ({g.gameMode})
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Played {g.playerColor} • {g.moveCount} moves •{' '}
+                        {g.terminationReason?.replace(/_/g, ' ') || 'Completed'}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                        g.outcome === 'WIN'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : g.outcome === 'DRAW'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {g.outcome}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-slate-900 text-lg flex items-center gap-2">
+                <Swords className="w-5 h-5 text-amber-600" />
+                <span>Tournament Participation</span>
+              </h3>
+              <span className="text-xs font-bold text-amber-700 bg-amber-50 px-3 py-1 rounded-full">
+                {chess.tournaments.length} tournaments
+              </span>
+            </div>
+
+            {chess.tournaments.length === 0 ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                No tournaments joined yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {chess.tournaments.map((t) => (
+                  <div
+                    key={t.tournamentId}
+                    className="py-3 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        {t.participantStatus === 'CHAMPION' && (
+                          <Trophy className="w-4 h-4 text-amber-500" />
+                        )}
+                        <span>{t.name}</span>
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Record: {t.wins}W - {t.losses}L
+                        {t.rank ? ` • Rank #${t.rank}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                        t.participantStatus === 'CHAMPION'
+                          ? 'bg-amber-100 text-amber-800'
+                          : t.participantStatus === 'ACTIVE'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {t.participantStatus}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'BADGES' && <BadgeShowcase badges={badges} />}
+    </div>
+  );
+};

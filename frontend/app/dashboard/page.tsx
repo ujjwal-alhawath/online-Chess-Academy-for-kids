@@ -33,6 +33,7 @@ import {
   BadgeShowcase,
   RecentActivity,
   ParentLinkCard,
+  StudentClassesCard,
 } from '@/components/dashboard';
 
 export default function StudentDashboardPage() {
@@ -75,10 +76,16 @@ export default function StudentDashboardPage() {
     }
   }, [user]);
 
-  // Auth Guard
+  // Auth Guard & Role Redirect
   useEffect(() => {
     if (!isAuthLoading && !user) {
       router.push('/login');
+      return;
+    }
+    if (!isAuthLoading && user?.role === 'TEACHER') {
+      router.replace('/teacher');
+    } else if (!isAuthLoading && user?.role === 'PARENT') {
+      router.replace('/parent');
     }
   }, [user, isAuthLoading, router]);
 
@@ -341,7 +348,10 @@ export default function StudentDashboardPage() {
                   <ParentLinkCard parentLinkCode={dashboardData.student.parentLinkCode} />
                 </div>
 
-                {/* 5. Structured Learning Path */}
+                {/* 5. My Classes & Coach Assignments */}
+                <StudentClassesCard />
+
+                {/* 6. Structured Learning Path */}
                 <LearningPath learningProgress={dashboardData.learningProgress} />
 
                 {/* 6. Trophy Case & Real-Time Activity Stream */}
@@ -376,8 +386,16 @@ export default function StudentDashboardPage() {
                 </div>
               </div>
 
-              <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-900 leading-relaxed">
-                Welcome to the Kids Chess Academy family portal. Comprehensive parent analytics, weekly strategic reports, and screen time monitoring will unlock in Phase 10. You can link your student&apos;s account below right now.
+              <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-900 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <span>
+                  Open the dedicated Parent Hub to view your linked children&apos;s chess progress, badges, lessons, and activity feed.
+                </span>
+                <Link
+                  href="/parent"
+                  className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shrink-0"
+                >
+                  Open Parent Hub
+                </Link>
               </div>
             </div>
 
@@ -454,8 +472,16 @@ export default function StudentDashboardPage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-xs text-purple-900 leading-relaxed font-medium">
-              Welcome, Coach {user.username}! Teacher cohort management, lesson assignments, and tournament management tools will be implemented in Phases 8–10. Student learning analytics and classroom controls will be accessible here.
+            <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-xs text-purple-900 leading-relaxed font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                Welcome, Coach {user.username}! Manage your academy classes, assign lessons and puzzles, and monitor student growth in your Teacher Workspace.
+              </span>
+              <Link
+                href="/teacher"
+                className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold shrink-0"
+              >
+                Open Teacher Workspace
+              </Link>
             </div>
           </div>
         )}

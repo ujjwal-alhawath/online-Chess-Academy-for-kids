@@ -15,4 +15,7 @@ export * from './StudentBadge';
 export * from './DailyChallenge';
 export * from './EmotionReflection';
 export * from './XpTransaction';
+export * from './TeacherClass';
+export * from './ClassMembership';
+export * from './TeacherAssignment';
 

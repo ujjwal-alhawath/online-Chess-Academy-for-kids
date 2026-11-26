@@ -67,7 +67,13 @@ export default function RegisterPage() {
         email: email.trim() || undefined,
         title: role === 'TEACHER' ? title.trim() : undefined,
       });
-      router.push('/dashboard');
+      router.push(
+        role === 'TEACHER'
+          ? '/teacher'
+          : role === 'PARENT'
+            ? '/parent'
+            : '/dashboard'
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Registration failed. Please try again.');
     } finally {

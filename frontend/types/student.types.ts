@@ -82,3 +82,32 @@ export interface StudentDashboardResponse {
   recentActivity: RecentActivityItem[];
 }
 
+export interface StudentClassItem {
+  id: string;
+  name: string;
+  description: string;
+  gradeLevel: string;
+  joinCode: string;
+  teacherName: string;
+  teacherTitle: string;
+  studentCount: number;
+  activeAssignmentsCount: number;
+}
+
+export interface StudentAssignmentItem {
+  id: string;
+  classId: string;
+  className: string;
+  contentType: 'LESSON' | 'PUZZLE';
+  lessonId: string | null;
+  puzzleId: string | null;
+  title: string;
+  description: string;
+  dueAt: string | null;
+  publishedAt: string;
+  status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
+  targetTitle: string;
+  xpReward: number;
+  actionHref: string;
+}
+

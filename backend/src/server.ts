@@ -11,6 +11,8 @@ import { gameRoutes } from './routes/game.routes';
 import { puzzleRoutes } from './routes/puzzle.routes';
 import { lessonRoutes } from './routes/lesson.routes';
 import { tournamentRoutes } from './routes/tournament.routes';
+import { teacherRoutes } from './routes/teacher.routes';
+import { parentRoutes } from './routes/parent.routes';
 import { notFoundHandler } from './middleware/notFoundHandler';
 import { errorHandler } from './middleware/errorHandler';
 import { requireAuth } from './middleware/auth.middleware';
@@ -129,6 +131,8 @@ app.use('/api/games', gameRoutes);
 app.use('/api/puzzles', puzzleRoutes);
 app.use('/api/lessons', lessonRoutes);
 app.use('/api/tournaments', tournamentRoutes);
+app.use('/api/teacher', teacherRoutes);
+app.use('/api/parent', parentRoutes);
 
 // Protected Test Endpoints for Role RBAC Verification
 app.get(

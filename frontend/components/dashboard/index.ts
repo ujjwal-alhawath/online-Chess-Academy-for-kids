@@ -8,4 +8,7 @@ export * from './BadgeShowcase';
 export * from './RecentActivity';
 export * from './ParentLinkCard';
 export * from './EmptyState';
+export * from './ActivityFeed';
+export * from './StudentDetailPanel';
+export * from './StudentClassesCard';
 
