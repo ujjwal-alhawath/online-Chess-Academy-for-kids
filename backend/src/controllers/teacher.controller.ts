@@ -258,4 +258,23 @@ export class TeacherController {
       next(error);
     }
   }
+
+  static async getMlMonitoring(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { MLPredictionService } = await import('../services/mlPrediction.service');
+      const daysRaw = typeof req.query.days === 'string' ? parseInt(req.query.days, 10) : 30;
+      const days = Number.isFinite(daysRaw) ? Math.min(Math.max(1, daysRaw), 90) : 30;
+      const monitoring = await MLPredictionService.getMonitoringOverview(days);
+      res.status(200).json({
+        success: true,
+        monitoring,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

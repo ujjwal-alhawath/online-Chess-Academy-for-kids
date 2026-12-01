@@ -15,6 +15,7 @@ export interface AdaptiveRecommendationItem {
   isTeacherAssigned: boolean;
   masteryScore: number;
   actionHref: string;
+  mlSupportHint?: string | null;
 }
 
 export interface AdaptiveNextResponse {
@@ -24,6 +25,11 @@ export interface AdaptiveNextResponse {
     mode: 'EASE_DOWN' | 'STEADY' | 'STEP_UP';
     difficultyLabel: string;
     reason: string;
+  };
+  engagement?: {
+    state: string;
+    stateLabel: string;
+    childFriendlyMessage: string;
   };
 }
 
@@ -130,10 +136,76 @@ export interface AdaptiveRoleInsights {
     difficultyLabel: string;
     reason: string;
   } | null;
+  engagement?: {
+    state: string;
+    stateLabel: string;
+    confidence: number;
+    source: string;
+    trend: 'IMPROVING' | 'STEADY' | 'NEEDS_SUPPORT';
+    reason: string;
+    suggestedResponse: string;
+    observedAt: string;
+    disclaimer: string;
+  } | null;
+  mlLearningRisk?: {
+    status: 'READY' | 'NOT_READY' | 'INSUFFICIENT_DATA' | 'FALLBACK_UNAVAILABLE';
+    estimateLabel: string;
+    riskLevel: 'LOW' | 'MODERATE' | 'HIGH' | null;
+    riskClass: string;
+    probabilityPercent: number | null;
+    modelVersion: string | null;
+    featureVersion: string;
+    isSyntheticTestModel: boolean;
+    trainingOrigin: string | null;
+    topFactors: Array<{
+      feature: string;
+      label: string;
+      direction: 'INCREASES_RISK' | 'DECREASES_RISK';
+      contribution: number;
+      value: number;
+    }>;
+    suggestedAction: string;
+    disclaimer: string;
+  } | null;
   parentSummary: {
     currentLearningFocus: string;
     strengthLabel: string;
     needsPracticeLabel: string;
     nextGoal: string;
+    learningSignalLabel?: string;
+    recommendedSupport?: string;
+    learningRiskSupport?: {
+      supportLevelLabel: string;
+      summary: string;
+      suggestedSupportAction: string;
+      factorsSummary: string[];
+    } | null;
+  };
+}
+
+export type StudentFeelingChoice =
+  | 'CONFIDENT'
+  | 'GOOD'
+  | 'OKAY'
+  | 'DIFFICULT'
+  | 'FRUSTRATED';
+
+export interface SubmitReflectionResponse {
+  success: boolean;
+  message: string;
+  duplicatePrevented: boolean;
+  reflection: {
+    id: string;
+    mood: string;
+    activityType: string;
+    createdAt: string;
+  };
+  engagement: {
+    state: string;
+    stateLabel: string;
+    childFriendlyMessage: string;
+    source: string;
+    observedAt: string;
+    expiresAt: string;
   };
 }

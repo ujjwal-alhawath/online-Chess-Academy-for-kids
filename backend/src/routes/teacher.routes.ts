@@ -33,8 +33,9 @@ router.post(
 );
 router.delete('/classes/:id/students/:studentId', TeacherController.removeStudentFromClass);
 
-// Teacher-scoped student progress view
+// Teacher-scoped student progress view & ML monitoring
 router.get('/students/:studentId', TeacherController.getStudentDetail);
+router.get('/ml-monitoring', TeacherController.getMlMonitoring);
 
 // Assignments
 router.get('/assignments', TeacherController.listAssignments);

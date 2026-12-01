@@ -20,6 +20,12 @@ import {
 } from '../config/skills';
 import { createHttpError } from './activity.service';
 import {
+  EngagementService,
+  getEngagementStateLabel,
+} from './engagement.service';
+import { MLPredictionResult, MLPredictionService } from './mlPrediction.service';
+import { EngagementState } from '../models/StudentEngagementState';
+import {
   MasteryService,
   StudentSkillMasteryDTO,
   WeaknessDTO,
@@ -61,6 +67,8 @@ export interface RecommendationScoreBreakdown {
   prerequisiteReadiness: number; // 0..10
   recentPerformanceAlign: number; // 0..10 (+teacher boost capped cleanly)
   freshnessAndReview: number; // 0..10
+  engagementModifier?: number; // -15..+15 contextual modifier (never overrides mastery)
+  mlModifier?: number; // -12..+14 contextual ML learning-risk modifier (never overrides mastery)
 }
 
 export interface RecommendationItemDTO {
@@ -80,6 +88,7 @@ export interface RecommendationItemDTO {
   isTeacherAssigned: boolean;
   masteryScore: number;
   actionHref: string;
+  mlSupportHint?: string | null;
   scoreBreakdown: RecommendationScoreBreakdown;
 }
 
@@ -105,7 +114,9 @@ export class RecommendationService {
   static adaptDifficulty(
     studentRating: number,
     weaknesses: WeaknessDTO[],
-    recentEvidence: Array<{ outcome: string; sourceType: string }>
+    recentEvidence: Array<{ outcome: string; sourceType: string }>,
+    engagement?: { state: EngagementState; confidence: number } | null,
+    mlPrediction?: MLPredictionResult | null
   ): DifficultyAdaptationState {
     const baseRating = clamp(500, 1600, studentRating || 750);
     const tacticalEvidence = recentEvidence
@@ -127,20 +138,38 @@ export class RecommendationService {
     const hasSevereWeakness = Boolean(
       evaluatedWeakness && evaluatedWeakness.masteryScore < 45
     );
+    const engActive = Boolean(engagement && engagement.confidence >= 0.35);
+    const engNeedsEase = Boolean(
+      engActive &&
+        (engagement?.state === 'STRUGGLING' || engagement?.state === 'FRUSTRATED')
+    );
+    const mlHighRisk = Boolean(mlPrediction?.available && mlPrediction.riskLevel === 'HIGH');
+    const mlModerateRisk = Boolean(mlPrediction?.available && mlPrediction.riskLevel === 'MODERATE');
 
-    if (negativeCount >= 2 || hasSevereWeakness) {
+    if (negativeCount >= 2 || hasSevereWeakness || engNeedsEase || mlHighRisk) {
       const target = clamp(450, 850, baseRating - 180);
       return {
         mode: 'EASE_DOWN',
         targetDifficulty: target,
         targetDifficultyLabel: numericToTierLabel(target),
         preferredLessonDifficulty: 'BEGINNER',
-        reason: 'Easing difficulty temporarily to reinforce core patterns after recent mistakes.',
+        reason: mlHighRisk && !(negativeCount >= 2 || hasSevereWeakness || engNeedsEase)
+          ? 'Supporting upcoming skill mastery with guided practice before tougher challenges.'
+          : engNeedsEase
+            ? 'Temporarily easing challenge level to reinforce core patterns and rebuild confidence.'
+            : 'Easing difficulty temporarily to reinforce core patterns after recent mistakes.',
       };
     }
 
+    const engSupportsStepUp = Boolean(
+      engActive &&
+        engagement?.state === 'CONFIDENT' &&
+        (!evaluatedWeakness || evaluatedWeakness.masteryScore >= 65)
+    );
+
     if (
-      positiveStreak >= 3 &&
+      !mlModerateRisk &&
+      (positiveStreak >= 3 || engSupportsStepUp) &&
       (!evaluatedWeakness || evaluatedWeakness.masteryScore >= 55)
     ) {
       const target = clamp(750, 1550, baseRating + 150);
@@ -256,10 +285,19 @@ export class RecommendationService {
    */
   static async getRecommendations(
     studentId: string | Types.ObjectId,
-    limit = 6
+    limit = 6,
+    options?: { now?: Date; persistMlLog?: boolean }
   ): Promise<{
     adaptation: DifficultyAdaptationState;
     weaknesses: WeaknessDTO[];
+    engagement: {
+      state: EngagementState;
+      stateLabel: string;
+      confidence: number;
+      source: string;
+      childFriendlyMessage: string;
+    };
+    mlPrediction: MLPredictionResult | null;
     recommendations: RecommendationItemDTO[];
   }> {
     const sidStr = studentId.toString();
@@ -295,6 +333,8 @@ export class RecommendationService {
       recentUnsolvedAgg,
       activeClasses,
       recentEvidenceRows,
+      engagementEstimate,
+      mlPrediction,
     ] = await Promise.all([
       Lesson.find({ isPublished: true }).sort({ order: 1, createdAt: 1 }).lean(),
       Puzzle.find({ isPublished: true }).sort({ order: 1, difficulty: 1 }).lean(),
@@ -318,6 +358,20 @@ export class RecommendationService {
         .limit(8)
         .populate('studentId', '_id')
         .lean(),
+      EngagementService.estimateCurrentEngagement(sid, {
+        now: options?.now,
+        persist: false,
+      }).catch(() => null),
+      MLPredictionService.predictLearningRisk({
+        studentId: sid,
+        target: {
+          contentType: 'PUZZLE',
+          skill: weaknesses[0]?.skill || 'TACTICS',
+          difficulty: student.chessRating || 750,
+        },
+        nowMs: (options?.now ?? new Date()).getTime(),
+        persistLog: options?.persistMlLog !== false,
+      }).catch(() => null),
     ]);
 
     const recentOutcomes = recentEvidenceRows.map((ev) => ({
@@ -325,10 +379,39 @@ export class RecommendationService {
       sourceType: ev.sourceType,
     }));
 
+    const engagementContext = engagementEstimate
+      ? {
+          state: engagementEstimate.state,
+          stateLabel: engagementEstimate.stateLabel,
+          confidence: engagementEstimate.confidence,
+          source: engagementEstimate.source,
+          childFriendlyMessage: engagementEstimate.childFriendlyMessage,
+        }
+      : {
+          state: 'UNKNOWN' as EngagementState,
+          stateLabel: getEngagementStateLabel('UNKNOWN'),
+          confidence: 0,
+          source: 'PUZZLE_BEHAVIOR',
+          childFriendlyMessage: 'Ready to explore chess at your own pace!',
+        };
+
+    const recentSkillsSet = new Set<SkillId>(
+      recentEvidenceRows.slice(0, 3).map((ev) => ev.skillId)
+    );
+    const lastEvidenceSource = recentEvidenceRows[0]?.sourceType;
+    const lastActivityType: 'LESSON' | 'PUZZLE' | null =
+      lastEvidenceSource === 'LESSON_PROGRESS'
+        ? 'LESSON'
+        : lastEvidenceSource === 'PUZZLE_ATTEMPT'
+          ? 'PUZZLE'
+          : null;
+
     const adaptation = this.adaptDifficulty(
       student.chessRating,
       weaknesses,
-      recentOutcomes
+      recentOutcomes,
+      engagementContext,
+      mlPrediction
     );
 
     const activeAssignments =
@@ -411,6 +494,10 @@ export class RecommendationService {
         adaptation,
         masteryMap,
         weaknessRankMap,
+        engagement: engagementContext,
+        recentSkillsSet,
+        lastActivityType,
+        mlPrediction,
       });
       candidates.push(scored);
     }
@@ -452,6 +539,10 @@ export class RecommendationService {
         adaptation,
         masteryMap,
         weaknessRankMap,
+        engagement: engagementContext,
+        recentSkillsSet,
+        lastActivityType,
+        mlPrediction,
       });
       candidates.push(scored);
     }
@@ -469,6 +560,8 @@ export class RecommendationService {
     return {
       adaptation,
       weaknesses,
+      engagement: engagementContext,
+      mlPrediction,
       recommendations: candidates.slice(0, Math.min(Math.max(1, limit), 15)),
     };
   }
@@ -489,6 +582,10 @@ export class RecommendationService {
     adaptation: DifficultyAdaptationState;
     masteryMap: Map<SkillId, StudentSkillMasteryDTO>;
     weaknessRankMap: Map<SkillId, { weakness: WeaknessDTO; rank: number }>;
+    engagement?: { state: EngagementState; confidence: number };
+    recentSkillsSet?: Set<SkillId>;
+    lastActivityType?: 'LESSON' | 'PUZZLE' | null;
+    mlPrediction?: MLPredictionResult | null;
   }): RecommendationItemDTO {
     // Pick the highest-priority weakness skill covered by this item if present
     let focusSkill: SkillId = input.skills[0] || 'TACTICS';
@@ -560,6 +657,67 @@ export class RecommendationService {
         : 10
       : 5;
 
+    // 7. Contextual Engagement Modifier (-15..+15): modifies priority AFTER mastery/prerequisites
+    let engagementModifier = 0;
+    const engState = input.engagement?.state;
+    const engConf = input.engagement?.confidence ?? 0;
+
+    if (engState && engConf >= 0.3) {
+      if (engState === 'FRUSTRATED') {
+        if (input.type === 'LESSON') engagementModifier += 12;
+        else if (input.numericDiff <= 650) engagementModifier += 11;
+        else if (input.numericDiff >= 900) engagementModifier -= 15;
+        if (input.isReview) engagementModifier += 6;
+      } else if (engState === 'STRUGGLING') {
+        if (input.type === 'LESSON') engagementModifier += 10;
+        else if (input.numericDiff <= 750) engagementModifier += 8;
+        else if (input.numericDiff >= 1000) engagementModifier -= 10;
+        if (input.isReview) engagementModifier += 5;
+      } else if (engState === 'DISENGAGED') {
+        // Rotate topic or activity type rather than forcing endless identical drills
+        if (input.recentSkillsSet && !input.recentSkillsSet.has(focusSkill)) {
+          engagementModifier += 10;
+        }
+        if (input.lastActivityType && input.type !== input.lastActivityType) {
+          engagementModifier += 6;
+        }
+        if (input.numericDiff <= 800) {
+          engagementModifier += 4;
+        }
+      } else if (engState === 'CONFIDENT') {
+        // Only elevate challenge if skill mastery actually supports progression
+        if (masteryScore >= 65 && input.numericDiff >= 800) {
+          engagementModifier += 8;
+        }
+      } else if (engState === 'ENGAGED' || engState === 'FOCUSED') {
+        engagementModifier += 3;
+      }
+    }
+
+    // 8. Contextual Explainable ML Modifier (-12..+14): applied AFTER prerequisites & eligibility
+    let mlModifier = 0;
+    const mlPred = input.mlPrediction;
+    if (mlPred?.available && mlPred.riskLevel) {
+      if (mlPred.riskLevel === 'HIGH') {
+        if (input.type === 'LESSON') mlModifier += 12;
+        else if (input.numericDiff <= 750) mlModifier += 10;
+        else if (input.numericDiff >= 950) mlModifier -= 12;
+        if (input.isReview) mlModifier += 6;
+      } else if (mlPred.riskLevel === 'MODERATE') {
+        if (input.type === 'LESSON') mlModifier += 6;
+        else if (input.numericDiff <= 850) mlModifier += 4;
+        else if (input.numericDiff >= 1050) mlModifier -= 6;
+        if (input.isReview) mlModifier += 5;
+      } else if (mlPred.riskLevel === 'LOW') {
+        if (masteryScore >= 60 && input.numericDiff >= 800) {
+          mlModifier += 4;
+        } else {
+          mlModifier += 2;
+        }
+      }
+      mlModifier = clamp(-12, 14, mlModifier);
+    }
+
     const totalScore = clamp(
       0,
       100,
@@ -568,14 +726,36 @@ export class RecommendationService {
         difficultyFit +
         prerequisiteReadiness +
         recentPerformanceAlign +
-        freshnessAndReview
+        freshnessAndReview +
+        engagementModifier +
+        mlModifier
     );
 
     // Build clear, honest explainability reasons
     let reason = '';
     let childFriendlyReason = '';
 
-    if (input.isReview) {
+    if (mlPred?.available && mlPred.riskLevel === 'HIGH' && mlModifier >= 8) {
+      reason = `Supporting ${skillName} (${masteryScore}% mastery) with a guided ${input.type.toLowerCase()} after AI-assisted learning-risk indicators flagged elevated difficulty.`;
+      childFriendlyReason =
+        mlPred.childFriendlyHint ||
+        "Let's strengthen the key building blocks first with a friendly step-by-step challenge!";
+    } else if (engState === 'FRUSTRATED' && engagementModifier >= 8) {
+      reason = `Recommended lighter ${input.type.toLowerCase()} for ${skillName} (${masteryScore}% mastery) to lower cognitive load after recent friction.`;
+      childFriendlyReason =
+        "You've tackled some tricky challenges recently — here's a fun, supportive step next!";
+    } else if (engState === 'STRUGGLING' && engagementModifier >= 6) {
+      reason = `Prioritizing reinforcement in ${skillName} (${masteryScore}% mastery) following recent mistakes/hints.`;
+      childFriendlyReason =
+        "You've had several difficult attempts recently, so we're giving you a reinforcement activity.";
+    } else if (engState === 'DISENGAGED' && engagementModifier >= 8) {
+      reason = `Varied activity selected (${input.type.toLowerCase()} in ${skillName}) to refresh engagement without dropping skill goals.`;
+      childFriendlyReason =
+        'Your recent activity suggests switching things up with a fresh, short activity!';
+    } else if (engState === 'CONFIDENT' && masteryScore >= 65 && engagementModifier >= 6) {
+      reason = `Strong ${skillName} mastery (${masteryScore}%) paired with confident engagement supports a step-up challenge.`;
+      childFriendlyReason = "You're ready for a slightly harder challenge!";
+    } else if (input.isReview) {
       reason = `${skillName} mastery is ${masteryScore}% and ready for spaced reinforcement review.`;
       childFriendlyReason = `Great moment for a quick ${skillName} refresher to keep your skills sharp!`;
     } else if (bestWeakMatch && bestWeakMatch.weakness.severity === 'HIGH') {
@@ -612,6 +792,7 @@ export class RecommendationService {
       isTeacherAssigned: input.isTeacherAssigned,
       masteryScore,
       actionHref: input.actionHref,
+      mlSupportHint: mlPred?.available ? mlPred.childFriendlyHint : null,
       scoreBreakdown: {
         weaknessRelevance,
         skillRelevance,
@@ -619,6 +800,8 @@ export class RecommendationService {
         prerequisiteReadiness,
         recentPerformanceAlign,
         freshnessAndReview,
+        engagementModifier,
+        mlModifier,
       },
     };
   }
@@ -817,9 +1000,10 @@ export class RecommendationService {
    * Role-safe adaptive summary shared into Teacher & Parent portals via ActivityService.
    */
   static async getRoleInsightsSummary(studentId: string | Types.ObjectId) {
-    const [masteryProfile, recData] = await Promise.all([
+    const [masteryProfile, recData, roleEngagement] = await Promise.all([
       MasteryService.getStudentMasteryProfile(studentId),
-      this.getRecommendations(studentId, 3),
+      this.getRecommendations(studentId, 3, { persistMlLog: false }),
+      EngagementService.getRoleEngagementSummary(studentId).catch(() => null),
     ]);
 
     const practiced = masteryProfile.filter((m) => m.evidenceCount > 0);
@@ -879,6 +1063,11 @@ export class RecommendationService {
       nextGoal: topRec
         ? `Try: ${topRec.title}`
         : 'Complete 3 tactical puzzles this week',
+      learningSignalLabel: roleEngagement?.parentView.learningSignalLabel || 'Steady & Focused',
+      recommendedSupport:
+        roleEngagement?.parentView.recommendedSupport ||
+        (topRec ? `Short ${topRec.skillName.toLowerCase()} practice session` : 'Keep practicing daily puzzles'),
+      learningRiskSupport: recData.mlPrediction?.parentView || null,
     };
 
     return {
@@ -895,6 +1084,8 @@ export class RecommendationService {
             reason: topRec.reason,
           }
         : null,
+      engagement: roleEngagement?.teacherView || null,
+      mlLearningRisk: recData.mlPrediction?.teacherView || null,
       parentSummary,
     };
   }

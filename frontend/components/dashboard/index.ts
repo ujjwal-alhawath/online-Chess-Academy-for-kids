@@ -12,4 +12,5 @@ export * from './ActivityFeed';
 export * from './StudentDetailPanel';
 export * from './StudentClassesCard';
 export * from './NextStepCard';
+export * from './LearningReflectionCard';
 

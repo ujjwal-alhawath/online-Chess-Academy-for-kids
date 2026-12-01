@@ -8,6 +8,7 @@ import {
 } from '../models';
 import { GamificationService } from './gamification.service';
 import { MasteryService } from './mastery.service';
+import { MLPredictionService } from './mlPrediction.service';
 
 export interface LessonQueryFilter {
   category?: string;
@@ -357,6 +358,12 @@ export class LessonService {
         skills: lesson.skills,
         score: progress.score,
         completedAt: progress.completedAt || new Date(),
+      });
+      await MLPredictionService.resolvePendingOutcomes({
+        studentId: student._id,
+        outcome: 'SUCCEEDED',
+        contentType: 'LESSON',
+        contentId: lesson._id.toString(),
       });
     } catch (adaptiveErr) {
       console.error('[Adaptive] Lesson mastery update failed:', adaptiveErr);

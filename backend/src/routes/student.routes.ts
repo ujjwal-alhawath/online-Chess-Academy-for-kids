@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { StudentController } from '../controllers/student.controller';
 import { AdaptiveController } from '../controllers/adaptive.controller';
+import { EngagementController } from '../controllers/engagement.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { validateRequest } from '../middleware/validation.middleware';
 import { joinClassSchema } from '../schemas/teacher.schemas';
+import { submitReflectionSchema } from '../schemas/engagement.schemas';
 
 const router = Router();
 
@@ -46,6 +48,27 @@ router.get(
   AdaptiveController.getLearningPath
 );
 router.get('/adaptive/taxonomy', requireAuth, requireRole('STUDENT'), AdaptiveController.getTaxonomy);
+
+// Privacy-first learning engagement signals & voluntary self-reflection (student-scoped)
+router.post(
+  '/engagement/reflection',
+  requireAuth,
+  requireRole('STUDENT'),
+  validateRequest(submitReflectionSchema),
+  EngagementController.submitReflection
+);
+router.get(
+  '/engagement/current',
+  requireAuth,
+  requireRole('STUDENT'),
+  EngagementController.getCurrent
+);
+router.get(
+  '/engagement/history',
+  requireAuth,
+  requireRole('STUDENT'),
+  EngagementController.getHistory
+);
 
 export const studentRoutes = router;
 

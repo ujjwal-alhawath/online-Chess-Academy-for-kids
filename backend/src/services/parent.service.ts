@@ -16,6 +16,21 @@ function assertValidObjectId(id: string, label: string): Types.ObjectId {
   return new Types.ObjectId(id);
 }
 
+/**
+ * Remove teacher-only ML probability internals before returning student details to parents.
+ */
+function sanitizeStudentDetailForParent<T extends { adaptive?: Record<string, unknown> } | null>(
+  detail: T
+): T {
+  if (!detail || !detail.adaptive) return detail;
+  const safeAdaptive = { ...detail.adaptive };
+  delete safeAdaptive.mlLearningRisk;
+  return {
+    ...detail,
+    adaptive: safeAdaptive,
+  };
+}
+
 export class ParentService {
   private static async resolveParentProfile(userId: string): Promise<IParentProfile> {
     const profile = await ParentProfile.findOne({ userId: new Types.ObjectId(userId) });
@@ -148,7 +163,9 @@ export class ParentService {
 
     const [primaryChildDetail, recentActivity] = await Promise.all([
       childProfiles.length > 0
-        ? ActivityService.buildSafeStudentDetail(childProfiles[0])
+        ? ActivityService.buildSafeStudentDetail(childProfiles[0]).then((d) =>
+            sanitizeStudentDetailForParent(d)
+          )
         : Promise.resolve(null),
       ActivityService.getStudentActivityFeed(
         childProfiles.map((c) => ({
@@ -186,7 +203,9 @@ export class ParentService {
       throw createHttpError(404, 'Student profile not found');
     }
 
-    return ActivityService.buildSafeStudentDetail(student);
+    return ActivityService.buildSafeStudentDetail(student).then((d) =>
+      sanitizeStudentDetailForParent(d)
+    );
   }
 
   /**

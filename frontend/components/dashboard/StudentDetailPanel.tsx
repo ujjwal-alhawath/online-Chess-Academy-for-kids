@@ -181,21 +181,39 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
                 </div>
                 <div className="bg-white rounded-2xl border border-amber-200 p-4 space-y-1">
                   <span className="text-[10px] font-black uppercase text-amber-700">
-                    Needs Practice
+                    Learning Signal
                   </span>
                   <p className="text-sm font-black text-slate-900">
-                    {adaptive.parentSummary.needsPracticeLabel}
+                    {adaptive.parentSummary.learningSignalLabel || adaptive.parentSummary.needsPracticeLabel}
                   </p>
                 </div>
                 <div className="bg-white rounded-2xl border border-brand-200 p-4 space-y-1">
                   <span className="text-[10px] font-black uppercase text-brand-700">
-                    Next Goal
+                    Recommended Support
                   </span>
                   <p className="text-sm font-black text-slate-900">
-                    {adaptive.parentSummary.nextGoal}
+                    {adaptive.parentSummary.recommendedSupport || adaptive.parentSummary.nextGoal}
                   </p>
                 </div>
               </div>
+              {adaptive.parentSummary.learningRiskSupport && (
+                <div className="mt-4 bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-brand-700">
+                      Current Learning Support
+                    </span>
+                    <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-800 border border-brand-100">
+                      {adaptive.parentSummary.learningRiskSupport.supportLevelLabel}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700">
+                    {adaptive.parentSummary.learningRiskSupport.summary}
+                  </p>
+                  <p className="text-xs font-bold text-slate-800">
+                    Suggested support: {adaptive.parentSummary.learningRiskSupport.suggestedSupportAction}
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -298,6 +316,103 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
                   )}
                 </div>
               </div>
+
+              {adaptive.engagement && (
+                <div className="pt-4 border-t border-slate-100">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-indigo-700 mb-3">
+                    Engagement / Learning Signals
+                  </h4>
+                  <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-100 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-slate-900">
+                          {adaptive.engagement.stateLabel}
+                        </span>
+                        <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
+                          {adaptive.engagement.state}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                        <span>
+                          Confidence: {Math.round(adaptive.engagement.confidence * 100)}%
+                        </span>
+                        <span>•</span>
+                        <span>Trend: {adaptive.engagement.trend.replace('_', ' ')}</span>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-700">{adaptive.engagement.reason}</p>
+                    <p className="text-xs font-bold text-indigo-900">
+                      Suggested teaching response: {adaptive.engagement.suggestedResponse}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {adaptive.engagement.disclaimer}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {adaptive.mlLearningRisk && (
+                <div className="pt-4 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-purple-700">
+                      Learning Risk (Explainable AI)
+                    </h4>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                      {adaptive.mlLearningRisk.estimateLabel}
+                    </span>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-purple-50/50 border border-purple-200/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-slate-900">
+                          {adaptive.mlLearningRisk.status === 'READY'
+                            ? `Risk Level: ${adaptive.mlLearningRisk.riskLevel}`
+                            : 'Deterministic Fallback Active'}
+                        </span>
+                        {adaptive.mlLearningRisk.isSyntheticTestModel && (
+                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                            Pipeline Test Model
+                          </span>
+                        )}
+                      </div>
+                      {adaptive.mlLearningRisk.probabilityPercent !== null && (
+                        <span className="text-xs font-extrabold text-purple-800">
+                          Estimated Struggle Likelihood: {adaptive.mlLearningRisk.probabilityPercent}%
+                        </span>
+                      )}
+                    </div>
+
+                    {adaptive.mlLearningRisk.topFactors.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold text-slate-500">
+                          Key Contributing Factors:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {adaptive.mlLearningRisk.topFactors.map((factor) => (
+                            <span
+                              key={factor.feature}
+                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                factor.direction === 'INCREASES_RISK'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {factor.label} ({factor.direction === 'INCREASES_RISK' ? '+' : '-'})
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-xs font-bold text-purple-950">
+                      Suggested teaching response: {adaptive.mlLearningRisk.suggestedAction}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {adaptive.mlLearningRisk.disclaimer}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

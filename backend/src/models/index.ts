@@ -20,4 +20,6 @@ export * from './ClassMembership';
 export * from './TeacherAssignment';
 export * from './StudentSkillMastery';
 export * from './MasteryEvidence';
+export * from './StudentEngagementState';
+export * from './ModelPredictionLog';
 

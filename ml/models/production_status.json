@@ -1,0 +1,10 @@
+{
+  "status": "NOT_READY",
+  "reason": "INSUFFICIENT_DATA",
+  "message": "Real production dataset has 2 chronological labeled events (positive=0, negative=2); minimum 100 rows and >=15 per class required before fitting production ML.",
+  "realRowCount": 2,
+  "minRequiredRows": 100,
+  "activeModelVersion": null,
+  "featureVersion": "v1",
+  "checkedAt": "2026-12-01T09:24:00.085244+00:00"
+}

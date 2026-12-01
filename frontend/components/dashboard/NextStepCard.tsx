@@ -21,7 +21,11 @@ import {
   AdaptiveNextResponse,
 } from '@/types/adaptive.types';
 
-export const NextStepCard: React.FC = () => {
+interface NextStepCardProps {
+  refreshKey?: number;
+}
+
+export const NextStepCard: React.FC<NextStepCardProps> = ({ refreshKey = 0 }) => {
   const [nextData, setNextData] = useState<AdaptiveNextResponse | null>(null);
   const [learningPath, setLearningPath] = useState<AdaptiveLearningPathResponse | null>(null);
   const [mastery, setMastery] = useState<AdaptiveMasteryResponse | null>(null);
@@ -54,7 +58,7 @@ export const NextStepCard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshKey]);
 
   if (isLoading) {
     return (
@@ -104,6 +108,11 @@ export const NextStepCard: React.FC = () => {
           <p className="text-sm text-slate-600 font-medium leading-relaxed">
             {rec.childFriendlyReason}
           </p>
+          {rec.mlSupportHint && (
+            <p className="text-xs font-semibold text-brand-700 bg-white/80 border border-brand-200/70 rounded-xl px-3 py-1.5 inline-block">
+              {rec.mlSupportHint}
+            </p>
+          )}
 
           {/* Kid-friendly skill progress meter */}
           <div className="pt-1 max-w-md space-y-1">

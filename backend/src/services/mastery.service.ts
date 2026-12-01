@@ -193,6 +193,21 @@ export interface WeaknessDTO {
 }
 
 export class MasteryService {
+  private static skillLocks = new Map<string, Promise<unknown>>();
+
+  private static async runWithSkillLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.skillLocks.get(key) || Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => fn());
+    this.skillLocks.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (this.skillLocks.get(key) === next) {
+        this.skillLocks.delete(key);
+      }
+    }
+  }
+
   /**
    * Apply a single skill evidence update atomically and idempotently.
    * Formula:
@@ -200,6 +215,29 @@ export class MasteryService {
    *   newMastery = clamp(0, 100, currentMastery + round(rawDelta * volatilityFactor))
    */
   static async applySkillEvidence(input: {
+    studentId: string | Types.ObjectId;
+    skillId: SkillId;
+    evidenceKey: string;
+    sourceType: EvidenceSourceType;
+    sourceId: string;
+    rawDelta: number;
+    outcome: PerformanceOutcome;
+    mistakes?: number;
+    hintsUsed?: number;
+    difficulty?: number;
+    summary: string;
+    occurredAt?: Date;
+  }): Promise<{
+    updated: boolean;
+    duplicatePrevented: boolean;
+    masteryScore: number;
+    confidence: number;
+  }> {
+    const lockKey = `${input.studentId.toString()}:${input.skillId}`;
+    return this.runWithSkillLock(lockKey, () => this.applySkillEvidenceLocked(input));
+  }
+
+  private static async applySkillEvidenceLocked(input: {
     studentId: string | Types.ObjectId;
     skillId: SkillId;
     evidenceKey: string;

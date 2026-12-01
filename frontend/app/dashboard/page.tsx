@@ -35,6 +35,7 @@ import {
   ParentLinkCard,
   StudentClassesCard,
   NextStepCard,
+  LearningReflectionCard,
 } from '@/components/dashboard';
 
 export default function StudentDashboardPage() {
@@ -45,6 +46,7 @@ export default function StudentDashboardPage() {
   const [dashboardData, setDashboardData] = useState<StudentDashboardResponse | null>(null);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [adaptiveRefreshKey, setAdaptiveRefreshKey] = useState(0);
 
   // Parent Linking Form State (for PARENT role view)
   const [parentCodeInput, setParentCodeInput] = useState('');
@@ -343,8 +345,13 @@ export default function StudentDashboardPage() {
                   </div>
                 </div>
 
-                {/* 3.5 Personalized Adaptive Recommendation ("Your Next Step") */}
-                <NextStepCard />
+                {/* 3.5 Personalized Adaptive Recommendation ("Your Next Step") + Optional Check-In */}
+                <div className="space-y-4">
+                  <NextStepCard refreshKey={adaptiveRefreshKey} />
+                  <LearningReflectionCard
+                    onSubmitted={() => setAdaptiveRefreshKey((k) => k + 1)}
+                  />
+                </div>
 
                 {/* 4. Daily Quest & Parent Link Row */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

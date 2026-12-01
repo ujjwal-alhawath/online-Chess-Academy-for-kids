@@ -36,6 +36,7 @@ function sanitizeStudentRecommendation(
     isTeacherAssigned: rec.isTeacherAssigned,
     masteryScore: rec.masteryScore,
     actionHref: rec.actionHref,
+    mlSupportHint: rec.mlSupportHint || null,
   };
 }
 
@@ -53,6 +54,11 @@ export class AdaptiveController {
           mode: data.adaptation.mode,
           difficultyLabel: data.adaptation.targetDifficultyLabel,
           reason: data.adaptation.reason,
+        },
+        engagement: {
+          state: data.engagement.state,
+          stateLabel: data.engagement.stateLabel,
+          childFriendlyMessage: data.engagement.childFriendlyMessage,
         },
       });
     } catch (error) {
@@ -79,6 +85,11 @@ export class AdaptiveController {
           targetDifficulty: data.adaptation.targetDifficulty,
           difficultyLabel: data.adaptation.targetDifficultyLabel,
           reason: data.adaptation.reason,
+        },
+        engagement: {
+          state: data.engagement.state,
+          stateLabel: data.engagement.stateLabel,
+          childFriendlyMessage: data.engagement.childFriendlyMessage,
         },
         recommendations: data.recommendations.map(sanitizeStudentRecommendation),
       });

@@ -15,7 +15,13 @@
     "p7:verify": "npm --prefix backend run p7:verify",
     "p8:verify": "npm --prefix backend run p8:verify",
     "p9:verify": "npm --prefix backend run p9:verify",
-    "p10:verify": "npm --prefix backend run p10:verify"
+    "p10:verify": "npm --prefix backend run p10:verify",
+    "p11:verify": "npm --prefix backend run p11:verify",
+    "p12:verify": "npm --prefix backend run p12:verify",
+    "ml:dataset": "npm --prefix backend run ml:dataset",
+    "ml:train": "python -m ml.training.train",
+    "ml:evaluate": "python -m ml.evaluation.evaluate",
+    "ml:serve": "python -m uvicorn ml.service.app:app --host 127.0.0.1 --port 8001"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

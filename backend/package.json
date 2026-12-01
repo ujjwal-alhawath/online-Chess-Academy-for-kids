@@ -18,7 +18,10 @@
     "p7:verify": "tsx src/scripts/verifyPhase7.ts",
     "p8:verify": "tsx src/scripts/verifyPhase8.ts",
     "p9:verify": "tsx src/scripts/verifyPhase9.ts",
-    "p10:verify": "tsx src/scripts/verifyPhase10.ts"
+    "p10:verify": "tsx src/scripts/verifyPhase10.ts",
+    "p11:verify": "tsx src/scripts/verifyPhase11.ts",
+    "p12:verify": "tsx src/scripts/verifyPhase12.ts",
+    "ml:dataset": "tsx src/scripts/mlDataset.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

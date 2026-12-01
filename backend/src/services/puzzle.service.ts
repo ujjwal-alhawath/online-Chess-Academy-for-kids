@@ -10,6 +10,7 @@ import {
 } from '../models';
 import { GamificationService } from './gamification.service';
 import { MasteryService } from './mastery.service';
+import { MLPredictionService } from './mlPrediction.service';
 
 export interface PuzzleQueryFilter {
   theme?: string;
@@ -310,6 +311,12 @@ export class PuzzleService {
             mistakes: attempt.mistakes,
             hintsUsed: attempt.hintsUsed,
           });
+          await MLPredictionService.resolvePendingOutcomes({
+            studentId: student._id,
+            outcome: 'STRUGGLED',
+            contentType: 'PUZZLE',
+            contentId: puzzle._id.toString(),
+          });
         } catch (adaptiveErr) {
           console.error('[Adaptive] Puzzle struggle mastery error:', adaptiveErr);
         }
@@ -425,6 +432,12 @@ export class PuzzleService {
         hintsUsed: attempt.hintsUsed,
         attemptsCount: attempt.attemptsCount,
         completedAt: attempt.completedAt || new Date(),
+      });
+      await MLPredictionService.resolvePendingOutcomes({
+        studentId: student._id,
+        outcome: attempt.mistakes >= 2 ? 'STRUGGLED' : 'SUCCEEDED',
+        contentType: 'PUZZLE',
+        contentId: puzzle._id.toString(),
       });
     } catch (adaptiveErr) {
       console.error('[Adaptive] Puzzle solve mastery error:', adaptiveErr);

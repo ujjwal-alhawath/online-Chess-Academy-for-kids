@@ -35,6 +35,20 @@ lerna-debug.log*
 coverage/
 .nyc_output/
 
+# Phase 12 ML Generated Data, Binaries & Python Cache
+ml/datasets/*.json
+ml/datasets/*.csv
+ml/datasets/*.parquet
+ml/models/*.joblib
+ml/models/*.pkl
+ml/models/**/*.joblib
+ml/models/**/*.pkl
+ml/models/synthetic-pipeline-test-*/
+ml/evaluation/*.json
+ml/__pycache__/
+ml/**/__pycache__/
+*.pyc
+
 # Operating System & IDE
 .DS_Store
 Thumbs.db

@@ -26,4 +26,7 @@ export const config = {
   jwtSecret: jwtSecret || fallbackSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   cookieName: process.env.COOKIE_NAME || 'chess_academy_token',
+  mlServiceUrl: process.env.ML_SERVICE_URL || 'http://127.0.0.1:8001',
+  mlInternalSecret:
+    process.env.ML_INTERNAL_SECRET || 'dev_internal_ml_secret_phase12_chess_hero_2026',
 };
