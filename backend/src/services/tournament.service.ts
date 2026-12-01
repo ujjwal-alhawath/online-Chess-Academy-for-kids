@@ -13,6 +13,7 @@ import {
 } from '../models';
 import { GameService } from './game.service';
 import { GamificationService } from './gamification.service';
+import { MasteryService } from './mastery.service';
 
 export interface SafePlayerSummary {
   studentId: string;
@@ -963,6 +964,16 @@ export class TournamentService {
           'TOURNAMENT_CHAMPION',
           tournament._id.toString()
         );
+
+        try {
+          await MasteryService.recordTournamentChampion({
+            studentId: winnerStudentId,
+            tournamentId: tournament._id.toString(),
+            tournamentName: tournament.name,
+          });
+        } catch (adaptiveErr) {
+          console.error('[Adaptive] Tournament champion mastery error:', adaptiveErr);
+        }
       }
     });
   }

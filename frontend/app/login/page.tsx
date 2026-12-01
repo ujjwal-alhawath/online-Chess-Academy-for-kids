@@ -43,7 +43,7 @@ export default function LoginPage() {
             <Crown className="w-6 h-6 fill-current text-amber-300" />
           </div>
           <span className="text-2xl font-black text-slate-900 tracking-tight">
-            Kids Chess <span className="text-brand-600">Academy</span>
+            Chess <span className="text-brand-600">Hero</span>
           </span>
         </Link>
         <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Welcome Back! 👋</h1>

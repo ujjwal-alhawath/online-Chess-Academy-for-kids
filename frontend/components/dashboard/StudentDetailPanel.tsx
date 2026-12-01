@@ -12,6 +12,7 @@ import {
   Swords,
   Target,
   Trophy,
+  TrendingUp,
 } from 'lucide-react';
 import { SafeStudentDetailResponse } from '@/types/teacher.types';
 import { StatCard } from './StatCard';
@@ -32,8 +33,17 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
   roleLabel = 'Academy Student',
 }) => {
   const [activeTab, setActiveTab] = useState<DetailTab>('OVERVIEW');
-  const { student, learning, puzzles, chess, badges, recentActivity, enrolledClasses, assignments } =
-    data;
+  const {
+    student,
+    learning,
+    puzzles,
+    chess,
+    badges,
+    recentActivity,
+    enrolledClasses,
+    assignments,
+    adaptive,
+  } = data;
 
   return (
     <div className="space-y-6">
@@ -137,6 +147,159 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
             </div>
             <StreakCard streak={student.streak} />
           </div>
+
+          {adaptive && roleLabel === 'Linked Child' && (
+            <div className="bg-gradient-to-br from-indigo-50/70 via-white to-emerald-50/50 rounded-3xl border border-indigo-100 p-6 shadow-sm space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-indigo-100 text-indigo-700">
+                  <Target className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-lg">Learning Focus Summary</h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Safe educational overview based on recent practice
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1">
+                  <span className="text-[10px] font-black uppercase text-slate-400">
+                    Current Focus
+                  </span>
+                  <p className="text-sm font-black text-slate-900">
+                    {adaptive.parentSummary.currentLearningFocus}
+                  </p>
+                </div>
+                <div className="bg-white rounded-2xl border border-emerald-200 p-4 space-y-1">
+                  <span className="text-[10px] font-black uppercase text-emerald-600">
+                    Strength
+                  </span>
+                  <p className="text-sm font-black text-slate-900">
+                    {adaptive.parentSummary.strengthLabel}
+                  </p>
+                </div>
+                <div className="bg-white rounded-2xl border border-amber-200 p-4 space-y-1">
+                  <span className="text-[10px] font-black uppercase text-amber-700">
+                    Needs Practice
+                  </span>
+                  <p className="text-sm font-black text-slate-900">
+                    {adaptive.parentSummary.needsPracticeLabel}
+                  </p>
+                </div>
+                <div className="bg-white rounded-2xl border border-brand-200 p-4 space-y-1">
+                  <span className="text-[10px] font-black uppercase text-brand-700">
+                    Next Goal
+                  </span>
+                  <p className="text-sm font-black text-slate-900">
+                    {adaptive.parentSummary.nextGoal}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {adaptive && roleLabel !== 'Linked Child' && (
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-brand-50 text-brand-600">
+                    <TrendingUp className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-black text-slate-900 text-lg">
+                      Adaptive Skill Mastery &amp; Diagnostics
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Deterministic skill strengths, detected gaps, and next recommended practice
+                    </p>
+                  </div>
+                </div>
+                {adaptive.recommendedNext && (
+                  <div className="px-3.5 py-2 rounded-2xl bg-brand-50 border border-brand-100 text-xs">
+                    <span className="font-bold text-brand-700">Recommended Next: </span>
+                    <span className="font-black text-slate-900">
+                      {adaptive.recommendedNext.title} ({adaptive.recommendedNext.skillName})
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="space-y-3">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-emerald-700">
+                    Strongest Skills &amp; Recent Gains
+                  </h4>
+                  {adaptive.strongestSkills.length === 0 ? (
+                    <p className="text-xs text-slate-500 p-4 rounded-2xl bg-slate-50">
+                      No evaluated skill mastery yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {adaptive.strongestSkills.map((sk) => (
+                        <div
+                          key={sk.skillId}
+                          className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 flex items-center justify-between gap-3"
+                        >
+                          <div>
+                            <p className="text-sm font-black text-slate-900">{sk.skillName}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {sk.statusLabel} • Confidence {Math.round(sk.confidence * 100)}%
+                            </p>
+                          </div>
+                          <span className="text-sm font-black text-emerald-700">
+                            {sk.masteryScore}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {adaptive.recentImprovements.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {adaptive.recentImprovements.map((imp) => (
+                        <span
+                          key={imp.skillId}
+                          className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800"
+                        >
+                          {imp.skillName} +{imp.recentDelta} recent
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-rose-700">
+                    Needs Attention
+                  </h4>
+                  {adaptive.weakestSkills.length === 0 ? (
+                    <p className="text-xs text-slate-500 p-4 rounded-2xl bg-slate-50">
+                      No high-priority skill weaknesses detected.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {adaptive.weakestSkills.map((wk) => (
+                        <div
+                          key={wk.skillId}
+                          className="p-3.5 rounded-2xl bg-rose-50/50 border border-rose-200/80 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-black text-slate-900">
+                              {wk.skillName}
+                            </span>
+                            <span className="text-xs font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                              {wk.masteryScore}% ({wk.severity})
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">{wk.reason}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {assignments && assignments.length > 0 && (
             <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">

@@ -359,7 +359,7 @@ export default function PlayArenaPage() {
             </div>
             <div>
               <span className="font-black text-slate-900 text-lg leading-tight block">
-                Kids Chess <span className="text-brand-600">Arena</span>
+                Chess <span className="text-brand-600">Hero</span> Arena
               </span>
               <span className="text-[10px] font-bold text-slate-400 block -mt-0.5">
                 Match #{gameId.slice(-6).toUpperCase()}

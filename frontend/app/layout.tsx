@@ -3,9 +3,9 @@ import { Providers } from '../components/Providers';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Kids Chess & Strategic Thinking Academy',
-  description: 'Learn chess. Think strategically. Grow confidently. A gamified online chess academy designed for kids.',
-  keywords: ['chess for kids', 'strategic thinking', 'kids chess academy', 'chess puzzles', 'chess tournaments'],
+  title: 'Chess Hero — Strategic Chess Academy for Kids',
+  description: 'Learn chess. Think strategically. Grow confidently. A gamified online chess academy designed for young heroes.',
+  keywords: ['chess hero', 'chess for kids', 'strategic thinking', 'chess academy', 'chess puzzles', 'chess tournaments'],
 };
 
 export default function RootLayout({

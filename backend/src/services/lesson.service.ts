@@ -7,6 +7,7 @@ import {
   IStudentLessonProgress,
 } from '../models';
 import { GamificationService } from './gamification.service';
+import { MasteryService } from './mastery.service';
 
 export interface LessonQueryFilter {
   category?: string;
@@ -343,6 +344,23 @@ export class LessonService {
 
     // Increment daily practice streak
     await GamificationService.recordStudentActivity(student._id);
+
+    // Update adaptive mastery model (idempotent per lesson completion)
+    try {
+      await MasteryService.recordLessonCompletion({
+        studentId: student._id,
+        lessonId: lesson._id.toString(),
+        category: lesson.category,
+        difficulty: lesson.difficulty,
+        slug: lesson.slug,
+        title: lesson.title,
+        skills: lesson.skills,
+        score: progress.score,
+        completedAt: progress.completedAt || new Date(),
+      });
+    } catch (adaptiveErr) {
+      console.error('[Adaptive] Lesson mastery update failed:', adaptiveErr);
+    }
 
     // Find next sequential lesson to guide student
     const nextLesson = await Lesson.findOne({

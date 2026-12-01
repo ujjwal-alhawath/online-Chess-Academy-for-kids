@@ -9,6 +9,7 @@ import {
   DailyChallenge,
 } from '../models';
 import { GamificationService } from './gamification.service';
+import { MasteryService } from './mastery.service';
 
 export interface PuzzleQueryFilter {
   theme?: string;
@@ -296,6 +297,24 @@ export class PuzzleService {
       attempt.submittedMoves.push(userMove.san);
       await attempt.save();
 
+      if (attempt.mistakes >= 2) {
+        try {
+          await MasteryService.recordPuzzleStruggle({
+            studentId: student._id,
+            attemptId: attempt._id.toString(),
+            puzzleId: puzzle._id.toString(),
+            difficulty: puzzle.difficulty,
+            theme: puzzle.theme,
+            skills: puzzle.skills,
+            title: puzzle.title,
+            mistakes: attempt.mistakes,
+            hintsUsed: attempt.hintsUsed,
+          });
+        } catch (adaptiveErr) {
+          console.error('[Adaptive] Puzzle struggle mastery error:', adaptiveErr);
+        }
+      }
+
       return {
         correct: false,
         gameOver: false,
@@ -390,6 +409,26 @@ export class PuzzleService {
 
     // Maintain daily habit streak
     await GamificationService.recordStudentActivity(student._id);
+
+    // Update student skill mastery deterministically (idempotent per attempt)
+    try {
+      await MasteryService.recordPuzzleAttempt({
+        studentId: student._id,
+        attemptId: attempt._id.toString(),
+        puzzleId: puzzle._id.toString(),
+        solved: true,
+        difficulty: puzzle.difficulty,
+        theme: puzzle.theme,
+        skills: puzzle.skills,
+        title: puzzle.title,
+        mistakes: attempt.mistakes,
+        hintsUsed: attempt.hintsUsed,
+        attemptsCount: attempt.attemptsCount,
+        completedAt: attempt.completedAt || new Date(),
+      });
+    } catch (adaptiveErr) {
+      console.error('[Adaptive] Puzzle solve mastery error:', adaptiveErr);
+    }
 
     // Check today's Daily Challenge if it requires solving puzzles
     const today = new Date().toISOString().split('T')[0];

@@ -71,7 +71,7 @@ export function Navbar() {
             </div>
             <div>
               <span className="text-xl font-extrabold tracking-tight text-slate-900 group-hover:text-brand-600 transition-colors">
-                Kids Chess<span className="text-brand-600"> Academy</span>
+                Chess<span className="text-brand-600"> Hero</span>
               </span>
               <p className="text-xs font-medium text-slate-500 hidden sm:block">
                 Strategic Thinking &amp; Mastery

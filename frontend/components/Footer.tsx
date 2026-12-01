@@ -14,7 +14,7 @@ export function Footer() {
                 <Crown className="w-5 h-5 text-amber-300" />
               </div>
               <span className="text-xl font-extrabold text-white">
-                Kids Chess<span className="text-brand-400"> Academy</span>
+                Chess<span className="text-brand-400"> Hero</span>
               </span>
             </Link>
             <p className="text-sm text-slate-400 max-w-sm leading-relaxed">
@@ -67,7 +67,7 @@ export function Footer() {
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
-            <p>© {new Date().getFullYear()} Kids Chess &amp; Strategic Thinking Academy. All rights reserved.</p>
+            <p>© {new Date().getFullYear()} Chess Hero. All rights reserved.</p>
             <p className="flex items-center gap-1">
               Built with <Heart className="w-3.5 h-3.5 text-rose-500 fill-current" /> for young champions
             </p>

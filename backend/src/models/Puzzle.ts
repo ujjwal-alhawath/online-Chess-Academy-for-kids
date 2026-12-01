@@ -1,4 +1,5 @@
 import { Schema, model, Document, Model, Types } from 'mongoose';
+import { SKILL_IDS, SkillId } from '../config/skills';
 
 export type PuzzleTheme =
   | 'FORK'
@@ -26,6 +27,8 @@ export interface IPuzzle extends Document {
   lessonId?: Types.ObjectId | null;
   order?: number;
   xpReward: number;
+  skills?: SkillId[];
+  prerequisites?: SkillId[];
   isPublished: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -111,6 +114,18 @@ const puzzleSchema = new Schema<IPuzzle>(
       default: 20,
       min: [0, 'XP reward cannot be negative'],
     },
+    skills: [
+      {
+        type: String,
+        enum: SKILL_IDS,
+      },
+    ],
+    prerequisites: [
+      {
+        type: String,
+        enum: SKILL_IDS,
+      },
+    ],
     isPublished: {
       type: Boolean,
       default: true,

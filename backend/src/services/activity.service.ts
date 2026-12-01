@@ -508,6 +508,7 @@ export class ActivityService {
       allBadges,
       unlockedBadges,
       recentActivity,
+      adaptiveInsights,
     ] = await Promise.all([
       User.findById(userId).select('username').lean(),
       StudentLessonProgress.find({ studentId })
@@ -549,6 +550,9 @@ export class ActivityService {
       ActivityService.getStudentActivityFeed(
         [{ _id: student._id, userId: student.userId, displayName: student.displayName }],
         20
+      ),
+      import('./recommendation.service').then(({ RecommendationService }) =>
+        RecommendationService.getRoleInsightsSummary(studentId)
       ),
     ]);
 
@@ -768,6 +772,7 @@ export class ActivityService {
         };
       }),
       recentActivity,
+      adaptive: adaptiveInsights,
     };
   }
 }

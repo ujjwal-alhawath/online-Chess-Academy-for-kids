@@ -17,10 +17,12 @@ export function Hero() {
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.15]">
-              Kids Chess &amp; <br />
+              Chess{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-600">
-                Strategic Thinking
-              </span> Academy
+                Hero
+              </span>{' '}
+              <br />
+              Strategic Thinking Academy
             </h1>
 
             <p className="text-xl sm:text-2xl font-semibold text-slate-700 max-w-2xl mx-auto lg:mx-0">

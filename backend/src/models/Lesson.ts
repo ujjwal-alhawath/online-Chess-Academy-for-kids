@@ -1,4 +1,5 @@
 import { Schema, model, Document, Model, Types } from 'mongoose';
+import { SKILL_IDS, SkillId } from '../config/skills';
 
 export type LessonCategory =
   | 'CHESS_BASICS'
@@ -38,6 +39,8 @@ export interface ILesson extends Document {
   order: number;
   content: ILessonStep[];
   xpReward: number;
+  skills?: SkillId[];
+  prerequisites?: SkillId[];
   createdBy: Types.ObjectId | null;
   isPublished: boolean;
   createdAt: Date;
@@ -146,6 +149,18 @@ const lessonSchema = new Schema<ILesson>(
       default: 50,
       min: [0, 'XP reward cannot be negative'],
     },
+    skills: [
+      {
+        type: String,
+        enum: SKILL_IDS,
+      },
+    ],
+    prerequisites: [
+      {
+        type: String,
+        enum: SKILL_IDS,
+      },
+    ],
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: 'User',

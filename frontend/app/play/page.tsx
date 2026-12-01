@@ -103,7 +103,7 @@ export default function PlaySetupPage() {
             </div>
             <div>
               <span className="font-black text-slate-900 text-lg leading-tight block">
-                Kids Chess <span className="text-brand-600">Academy</span>
+                Chess <span className="text-brand-600">Hero</span>
               </span>
               <span className="text-[10px] font-bold text-slate-400 block -mt-0.5">
                 Play & Practice Arena

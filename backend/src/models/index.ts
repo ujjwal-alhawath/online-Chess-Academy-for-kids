@@ -18,4 +18,6 @@ export * from './XpTransaction';
 export * from './TeacherClass';
 export * from './ClassMembership';
 export * from './TeacherAssignment';
+export * from './StudentSkillMastery';
+export * from './MasteryEvidence';
 

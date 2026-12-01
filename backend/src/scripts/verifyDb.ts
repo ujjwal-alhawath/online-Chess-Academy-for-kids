@@ -19,6 +19,8 @@ import {
   TeacherClass,
   ClassMembership,
   TeacherAssignment,
+  StudentSkillMastery,
+  MasteryEvidence,
 } from '../models';
 
 async function verifyDatabase() {
@@ -51,6 +53,8 @@ async function verifyDatabase() {
       { name: 'TeacherClass', model: TeacherClass },
       { name: 'ClassMembership', model: ClassMembership },
       { name: 'TeacherAssignment', model: TeacherAssignment },
+      { name: 'StudentSkillMastery', model: StudentSkillMastery },
+      { name: 'MasteryEvidence', model: MasteryEvidence },
     ];
 
     for (const { name, model } of models) {

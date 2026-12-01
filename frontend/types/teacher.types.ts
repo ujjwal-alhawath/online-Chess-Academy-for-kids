@@ -1,4 +1,5 @@
 import { XpProgress, BadgeDTO } from './student.types';
+import { AdaptiveRoleInsights } from './adaptive.types';
 
 export type NormalizedActivityType =
   | 'LESSON_COMPLETED'
@@ -279,6 +280,7 @@ export interface SafeStudentDetailResponse {
     assignmentStatus: 'ACTIVE' | 'ARCHIVED';
     studentStatus: DerivedAssignmentStatus;
   }>;
+  adaptive?: AdaptiveRoleInsights;
 }
 
 export interface CurriculumOptionsResponse {

@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { Chess } from 'chess.js';
 import { Game, IGame, StudentProfile, GameMode, AiLevel } from '../models';
 import { GamificationService } from './gamification.service';
+import { MasteryService } from './mastery.service';
 
 export interface CreateGameParams {
   userId: string;
@@ -203,6 +204,26 @@ export class GameService {
           }
           await whiteStudent.save();
           await GamificationService.recordStudentActivity(whiteStudent._id);
+
+          try {
+            await MasteryService.recordGameOutcome({
+              studentId: whiteStudent._id,
+              gameId: gameIdStr,
+              outcome:
+                game.result === 'WHITE_WON'
+                  ? 'WIN'
+                  : game.result === 'DRAW'
+                    ? 'DRAW'
+                    : 'LOSS',
+              terminationReason: game.terminationReason,
+              moveCount: game.moves.length,
+              aiLevel: game.aiLevel,
+              gameMode: game.gameMode,
+              completedAt: game.completedAt || new Date(),
+            });
+          } catch (adaptiveErr) {
+            console.error('[Adaptive] Multiplayer white mastery error:', adaptiveErr);
+          }
         }
       }
     }
@@ -244,6 +265,26 @@ export class GameService {
           }
           await blackStudent.save();
           await GamificationService.recordStudentActivity(blackStudent._id);
+
+          try {
+            await MasteryService.recordGameOutcome({
+              studentId: blackStudent._id,
+              gameId: gameIdStr,
+              outcome:
+                game.result === 'BLACK_WON'
+                  ? 'WIN'
+                  : game.result === 'DRAW'
+                    ? 'DRAW'
+                    : 'LOSS',
+              terminationReason: game.terminationReason,
+              moveCount: game.moves.length,
+              aiLevel: game.aiLevel,
+              gameMode: game.gameMode,
+              completedAt: game.completedAt || new Date(),
+            });
+          } catch (adaptiveErr) {
+            console.error('[Adaptive] Multiplayer black mastery error:', adaptiveErr);
+          }
         }
       }
     }
@@ -466,6 +507,21 @@ export class GameService {
 
           // Increment daily activity streak
           await GamificationService.recordStudentActivity(student._id);
+
+          try {
+            await MasteryService.recordGameOutcome({
+              studentId: student._id,
+              gameId: gameIdStr,
+              outcome: humanWon ? 'WIN' : game.result === 'DRAW' ? 'DRAW' : 'LOSS',
+              terminationReason: game.terminationReason,
+              moveCount: game.moves.length,
+              aiLevel: game.aiLevel,
+              gameMode: game.gameMode,
+              completedAt: game.completedAt || new Date(),
+            });
+          } catch (adaptiveErr) {
+            console.error('[Adaptive] AI game mastery error:', adaptiveErr);
+          }
         }
       }
     } else if (isTerminal && (game.gameMode === 'MULTIPLAYER' || game.gameMode === 'TOURNAMENT')) {
@@ -552,6 +608,21 @@ export class GameService {
         await student.save();
 
         await GamificationService.recordStudentActivity(student._id);
+
+        try {
+          await MasteryService.recordGameOutcome({
+            studentId: student._id,
+            gameId: gameIdStr,
+            outcome: 'LOSS',
+            terminationReason: game.terminationReason,
+            moveCount: game.moves.length,
+            aiLevel: game.aiLevel,
+            gameMode: game.gameMode,
+            completedAt: game.completedAt || new Date(),
+          });
+        } catch (adaptiveErr) {
+          console.error('[Adaptive] AI resign mastery error:', adaptiveErr);
+        }
       }
     } else if (game.gameMode === 'MULTIPLAYER' || game.gameMode === 'TOURNAMENT') {
       await GameService.handleMultiplayerRewards(game);

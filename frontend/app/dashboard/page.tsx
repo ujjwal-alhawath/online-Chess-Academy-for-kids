@@ -34,6 +34,7 @@ import {
   RecentActivity,
   ParentLinkCard,
   StudentClassesCard,
+  NextStepCard,
 } from '@/components/dashboard';
 
 export default function StudentDashboardPage() {
@@ -159,7 +160,7 @@ export default function StudentDashboardPage() {
             </div>
             <div>
               <span className="font-black text-slate-900 text-lg leading-tight block">
-                Kids Chess <span className="text-brand-600">Academy</span>
+                Chess <span className="text-brand-600">Hero</span>
               </span>
               <span className="text-[10px] font-bold text-slate-400 block -mt-0.5">
                 Think Strategically • Play Boldly
@@ -341,6 +342,9 @@ export default function StudentDashboardPage() {
                     <StreakCard streak={dashboardData.student.streak} />
                   </div>
                 </div>
+
+                {/* 3.5 Personalized Adaptive Recommendation ("Your Next Step") */}
+                <NextStepCard />
 
                 {/* 4. Daily Quest & Parent Link Row */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

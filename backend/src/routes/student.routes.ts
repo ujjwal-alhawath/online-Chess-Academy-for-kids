@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { StudentController } from '../controllers/student.controller';
+import { AdaptiveController } from '../controllers/adaptive.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { validateRequest } from '../middleware/validation.middleware';
@@ -22,6 +23,29 @@ router.post(
 );
 router.post('/classes/:id/leave', requireAuth, requireRole('STUDENT'), StudentController.leaveClass);
 router.get('/assignments', requireAuth, requireRole('STUDENT'), StudentController.getAssignments);
+
+// Adaptive learning & personalization engine (student-scoped, server-authoritative)
+router.get('/adaptive/next', requireAuth, requireRole('STUDENT'), AdaptiveController.getNext);
+router.get(
+  '/adaptive/recommendations',
+  requireAuth,
+  requireRole('STUDENT'),
+  AdaptiveController.getRecommendations
+);
+router.get('/adaptive/mastery', requireAuth, requireRole('STUDENT'), AdaptiveController.getMastery);
+router.get(
+  '/adaptive/weaknesses',
+  requireAuth,
+  requireRole('STUDENT'),
+  AdaptiveController.getWeaknesses
+);
+router.get(
+  '/adaptive/learning-path',
+  requireAuth,
+  requireRole('STUDENT'),
+  AdaptiveController.getLearningPath
+);
+router.get('/adaptive/taxonomy', requireAuth, requireRole('STUDENT'), AdaptiveController.getTaxonomy);
 
 export const studentRoutes = router;
 
