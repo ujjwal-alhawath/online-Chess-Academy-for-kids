@@ -1,47 +1,57 @@
 import { Server as HttpServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import { Types } from 'mongoose';
-import { config } from '../config/env';
+import { isOriginAllowed } from '../config/cors';
 import { Game } from '../models';
+import { logger } from '../utils/logger';
 import { authenticateSocket } from './socket.auth';
 import { MatchmakingService, MatchmakingQueueEntry } from './matchmaking.service';
 import { GameRoomManager } from './game-room.manager';
 
 let ioInstance: Server | null = null;
+const SQUARE_REGEX = /^[a-h][1-8]$/;
+const VALID_PROMOTIONS = new Set(['q', 'r', 'b', 'n']);
+
+/**
+ * Lightweight sliding-window rate guard per Socket.IO connection
+ * preventing rapid event flooding without interrupting normal chess play.
+ */
+function allowSocketEvent(
+  socket: Socket,
+  bucket: string,
+  maxEvents: number = 25,
+  windowMs: number = 5000
+): boolean {
+  const now = Date.now();
+  if (!socket.data.rateBuckets) {
+    socket.data.rateBuckets = new Map<string, number[]>();
+  }
+  const buckets = socket.data.rateBuckets as Map<string, number[]>;
+  const recent = (buckets.get(bucket) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxEvents) {
+    return false;
+  }
+  recent.push(now);
+  buckets.set(bucket, recent);
+  return true;
+}
 
 export function initSocketServer(httpServer: HttpServer): Server {
   if (ioInstance) {
     return ioInstance;
   }
 
-  const allowedOrigins = [
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'https://online-chess-academy-for-kids.vercel.app',
-    'https://online-chess-academy-for-kids-97ai.vercel.app',
-  ];
-
-  if (config.frontendUrl) {
-    const normalized = config.frontendUrl.replace(/\/$/, '');
-    if (!allowedOrigins.includes(normalized)) {
-      allowedOrigins.push(normalized);
-    }
-  }
-
   const io = new Server(httpServer, {
     cors: {
       origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        const normalized = origin.replace(/\/$/, '');
-        const isAllowed =
-          allowedOrigins.includes(normalized) ||
-          normalized.endsWith('.vercel.app') ||
-          normalized.startsWith('http://localhost:') ||
-          normalized.startsWith('http://127.0.0.1:');
-        callback(null, isAllowed);
+        if (isOriginAllowed(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Origin not allowed by CORS'), false);
       },
       credentials: true,
     },
+    maxHttpBufferSize: 16 * 1024, // 16KB per WebSocket frame
     pingTimeout: 30000,
     pingInterval: 25000,
   });
@@ -49,7 +59,6 @@ export function initSocketServer(httpServer: HttpServer): Server {
   // Enforce JWT Socket Authentication
   io.use(authenticateSocket);
 
-  // Connection Handler
   io.on('connection', (socket: Socket) => {
     const user = socket.data.user;
 
@@ -62,7 +71,12 @@ export function initSocketServer(httpServer: HttpServer): Server {
           if (callback) callback({ success: false, error: 'Authentication required' });
           return;
         }
-
+        if (!allowSocketEvent(socket, 'queue', 10, 5000)) {
+          const msg = 'Too many queue requests. Please wait a moment.';
+          socket.emit('game:error', { message: msg });
+          if (callback) callback({ success: false, error: msg });
+          return;
+        }
         if (user.role !== 'STUDENT') {
           const msg = 'Only authenticated student accounts can join online matchmaking';
           socket.emit('game:error', { message: msg });
@@ -70,7 +84,6 @@ export function initSocketServer(httpServer: HttpServer): Server {
           return;
         }
 
-        // Prevent concurrent queue:join race condition from the same student
         if (!MatchmakingService.acquireUserLock(user.id)) {
           return;
         }
@@ -91,11 +104,8 @@ export function initSocketServer(httpServer: HttpServer): Server {
 
           if (match) {
             const { game, whitePlayer, blackPlayer } = match;
-
-            // Initialize room state with accurate player usernames
             GameRoomManager.getOrCreateRoom(game, whitePlayer.username, blackPlayer.username);
 
-            // Notify White Player
             io.to(whitePlayer.socketId).emit('matchmaking:found', {
               gameId: game._id.toString(),
               playerColor: 'white',
@@ -107,7 +117,6 @@ export function initSocketServer(httpServer: HttpServer): Server {
               game,
             });
 
-            // Notify Black Player
             io.to(blackPlayer.socketId).emit('matchmaking:found', {
               gameId: game._id.toString(),
               playerColor: 'black',
@@ -132,6 +141,10 @@ export function initSocketServer(httpServer: HttpServer): Server {
           MatchmakingService.releaseUserLock(user.id);
         }
       } catch (err) {
+        logger.warn('Socket queue:join failure', {
+          service: 'chess-hero-socket',
+          message: err instanceof Error ? err.message : 'queue error',
+        });
         socket.emit('game:error', {
           message: err instanceof Error ? err.message : 'Failed to join matchmaking queue',
         });
@@ -150,8 +163,14 @@ export function initSocketServer(httpServer: HttpServer): Server {
     // ----------------------------------------------------
     socket.on('game:join', async (data: { gameId: string }, callback?: (res: unknown) => void) => {
       try {
-        const { gameId } = data || {};
-        if (!gameId || !Types.ObjectId.isValid(gameId)) {
+        if (!allowSocketEvent(socket, 'join', 15, 5000)) {
+          const msg = 'Too many join requests';
+          if (callback) callback({ success: false, error: msg });
+          socket.emit('game:error', { message: msg });
+          return;
+        }
+        const { gameId } = (data && typeof data === 'object' ? data : {}) as { gameId?: unknown };
+        if (typeof gameId !== 'string' || !Types.ObjectId.isValid(gameId)) {
           if (callback) callback({ success: false, error: 'Invalid game ID' });
           socket.emit('game:error', { message: 'Invalid game ID' });
           return;
@@ -183,8 +202,9 @@ export function initSocketServer(httpServer: HttpServer): Server {
 
     socket.on('game:resync', async (data: { gameId: string }) => {
       try {
-        const { gameId } = data || {};
-        if (!gameId || !Types.ObjectId.isValid(gameId)) return;
+        if (!allowSocketEvent(socket, 'resync', 15, 5000)) return;
+        const { gameId } = (data && typeof data === 'object' ? data : {}) as { gameId?: unknown };
+        if (typeof gameId !== 'string' || !Types.ObjectId.isValid(gameId)) return;
 
         const game = await Game.findById(gameId);
         if (!game) return;
@@ -205,8 +225,28 @@ export function initSocketServer(httpServer: HttpServer): Server {
       'game:move',
       async (data: { gameId: string; from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
         try {
-          if (!data?.gameId) {
+          if (!allowSocketEvent(socket, 'move', 25, 5000)) {
+            socket.emit('game:moveRejected', { reason: 'Move rate limit exceeded. Please slow down.' });
+            return;
+          }
+          if (
+            !data ||
+            typeof data !== 'object' ||
+            typeof data.gameId !== 'string' ||
+            !Types.ObjectId.isValid(data.gameId)
+          ) {
             socket.emit('game:moveRejected', { reason: 'Invalid game' });
+            return;
+          }
+          if (
+            typeof data.from !== 'string' ||
+            typeof data.to !== 'string' ||
+            !SQUARE_REGEX.test(data.from) ||
+            !SQUARE_REGEX.test(data.to) ||
+            (data.promotion !== undefined &&
+              (typeof data.promotion !== 'string' || !VALID_PROMOTIONS.has(data.promotion)))
+          ) {
+            socket.emit('game:moveRejected', { reason: 'Malformed move coordinates' });
             return;
           }
           await GameRoomManager.handleMove(data.gameId, data, socket, io);
@@ -220,8 +260,10 @@ export function initSocketServer(httpServer: HttpServer): Server {
 
     socket.on('game:resign', async (data: { gameId: string }) => {
       try {
-        if (!data?.gameId) return;
-        await GameRoomManager.handleResign(data.gameId, socket, io);
+        if (!allowSocketEvent(socket, 'resign', 5, 5000)) return;
+        const { gameId } = (data && typeof data === 'object' ? data : {}) as { gameId?: unknown };
+        if (typeof gameId !== 'string' || !Types.ObjectId.isValid(gameId)) return;
+        await GameRoomManager.handleResign(gameId, socket, io);
       } catch (err) {
         socket.emit('game:error', {
           message: err instanceof Error ? err.message : 'Resignation failed',
@@ -234,8 +276,10 @@ export function initSocketServer(httpServer: HttpServer): Server {
     // ----------------------------------------------------
     socket.on('rematch:request', async (data: { gameId: string }) => {
       try {
-        if (!data?.gameId) return;
-        await GameRoomManager.handleRematchRequest(data.gameId, socket);
+        if (!allowSocketEvent(socket, 'rematch', 5, 5000)) return;
+        const { gameId } = (data && typeof data === 'object' ? data : {}) as { gameId?: unknown };
+        if (typeof gameId !== 'string' || !Types.ObjectId.isValid(gameId)) return;
+        await GameRoomManager.handleRematchRequest(gameId, socket);
       } catch (err) {
         socket.emit('game:error', {
           message: err instanceof Error ? err.message : 'Rematch request failed',
@@ -245,8 +289,10 @@ export function initSocketServer(httpServer: HttpServer): Server {
 
     socket.on('rematch:accept', async (data: { gameId: string }) => {
       try {
-        if (!data?.gameId) return;
-        await GameRoomManager.handleRematchAccept(data.gameId, socket, io);
+        if (!allowSocketEvent(socket, 'rematch', 5, 5000)) return;
+        const { gameId } = (data && typeof data === 'object' ? data : {}) as { gameId?: unknown };
+        if (typeof gameId !== 'string' || !Types.ObjectId.isValid(gameId)) return;
+        await GameRoomManager.handleRematchAccept(gameId, socket, io);
       } catch (err) {
         socket.emit('game:error', {
           message: err instanceof Error ? err.message : 'Rematch acceptance failed',

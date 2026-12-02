@@ -1,0 +1,71 @@
+services:
+  ml-service:
+    build:
+      context: .
+      dockerfile: ml/Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      ML_INTERNAL_SECRET: ${ML_INTERNAL_SECRET:?ML_INTERNAL_SECRET must be set}
+    expose:
+      - "8001"
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    # IMPORTANT: Phase 7 multiplayer rooms & matchmaking use in-memory state.
+    # Run strictly as a single instance unless Redis adapter + distributed locks are added.
+    deploy:
+      replicas: 1
+    ports:
+      - "5000:5000"
+    depends_on:
+      ml-service:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MONGODB_URI: ${MONGODB_URI:?MONGODB_URI (managed MongoDB TLS URI) must be set}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET (>=32 chars) must be set}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      COOKIE_NAME: ${COOKIE_NAME:-chess_academy_token}
+      FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL must be set}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ML_SERVICE_URL: http://ml-service:8001
+      ML_INTERNAL_SECRET: ${ML_INTERNAL_SECRET:?ML_INTERNAL_SECRET must be set}
+    networks:
+      - internal
+      - edge
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+        NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:-http://localhost:5000}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      BACKEND_URL: http://backend:5000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+      NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:-http://localhost:5000}
+    networks:
+      - edge
+
+networks:
+  internal:
+    internal: true
+  edge:
+    driver: bridge

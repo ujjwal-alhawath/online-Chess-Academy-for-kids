@@ -29,40 +29,44 @@ export function generateParentLinkCode(): string {
   return crypto.randomBytes(4).toString('hex').toUpperCase();
 }
 
+function isSecureCookieEnvironment(): boolean {
+  if (config.allowHttpLocalhost || process.env.ALLOW_HTTP_LOCALHOST === 'true') {
+    return false;
+  }
+  const activeEnv = process.env.NODE_ENV || config.nodeEnv;
+  return (
+    activeEnv === 'production' ||
+    Boolean(process.env.VERCEL) ||
+    Boolean(process.env.VERCEL_ENV)
+  );
+}
+
 /**
  * Return secure HTTP-only cookie options.
- * Configured for cross-site (SameSite=None; Secure; Partitioned) on Vercel/Production.
+ * Enforces Secure + SameSite=None + Partitioned in HTTPS production deployments.
  */
 export function getAuthCookieOptions(): CookieOptions {
-  const isProd =
-    config.nodeEnv === 'production' ||
-    Boolean(process.env.VERCEL) ||
-    Boolean(process.env.VERCEL_ENV);
-
+  const isSecure = isSecureCookieEnvironment();
   return {
     httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in milliseconds
+    secure: isSecure,
+    sameSite: isSecure ? 'none' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/',
-    ...(isProd ? { partitioned: true } : {}),
+    ...(isSecure ? { partitioned: true } : {}),
   } as CookieOptions;
 }
 
 /**
- * Return cookie options for clearing authentication session.
+ * Return cookie options for clearing authentication session on logout.
  */
 export function getClearCookieOptions(): CookieOptions {
-  const isProd =
-    config.nodeEnv === 'production' ||
-    Boolean(process.env.VERCEL) ||
-    Boolean(process.env.VERCEL_ENV);
-
+  const isSecure = isSecureCookieEnvironment();
   return {
     httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    secure: isSecure,
+    sameSite: isSecure ? 'none' : 'lax',
     path: '/',
-    ...(isProd ? { partitioned: true } : {}),
+    ...(isSecure ? { partitioned: true } : {}),
   } as CookieOptions;
 }

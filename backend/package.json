@@ -21,6 +21,8 @@
     "p10:verify": "tsx src/scripts/verifyPhase10.ts",
     "p11:verify": "tsx src/scripts/verifyPhase11.ts",
     "p12:verify": "tsx src/scripts/verifyPhase12.ts",
+    "p13:verify": "tsx src/scripts/verifyPhase13Security.ts",
+    "p13:smoke": "tsx src/scripts/smokeProduction.ts",
     "ml:dataset": "tsx src/scripts/mlDataset.ts"
   },
   "dependencies": {
@@ -31,6 +33,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
+    "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
     "socket.io": "^4.8.4",

@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import {
   StudentProfile,
-  DailyChallenge,
   Badge,
   StudentBadge,
   Lesson,
@@ -39,9 +38,8 @@ export class StudentController {
         xpRemaining: Math.max(0, xpProgressRaw.xpNeededForNextLevel - xpProgressRaw.xpInCurrentLevel),
       };
 
-      // 3. Fetch today's Daily Challenge
-      const todayDate = new Date().toISOString().split('T')[0];
-      const dailyChallenge = await DailyChallenge.findOne({ date: todayDate });
+      // 3. Fetch today's Daily Challenge (auto-provisions cleanly across UTC midnight)
+      const dailyChallenge = await GamificationService.getTodayChallenge();
 
       // 4. Fetch Badges (both unlocked by student and complete catalog for locked showcase)
       const unlockedStudentBadges = await StudentBadge.find({ studentId: student._id });
@@ -142,8 +140,7 @@ export class StudentController {
    */
   static async getDailyChallenge(_req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const todayDate = new Date().toISOString().split('T')[0];
-      const challenge = await DailyChallenge.findOne({ date: todayDate });
+      const challenge = await GamificationService.getTodayChallenge();
 
       res.status(200).json({
         success: true,

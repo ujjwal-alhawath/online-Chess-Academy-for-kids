@@ -1,9 +1,13 @@
 import http from 'http';
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import { config } from './config/env';
+import { assertProductionConfig, config } from './config/env';
+import { httpCorsOptions } from './config/cors';
 import { connectDatabase, disconnectDatabase } from './config/database';
+import { logger } from './utils/logger';
+import { requestLogger } from './middleware/requestLogger';
 import { healthRoutes } from './routes/health.routes';
 import { authRoutes } from './routes/auth.routes';
 import { studentRoutes } from './routes/student.routes';
@@ -23,82 +27,40 @@ const app = express();
 const httpServer = http.createServer(app);
 const io = initSocketServer(httpServer);
 
-// Trust reverse proxies (Vercel, AWS, etc.) for secure cookies and IP forwarding
+// Disable framework fingerprint and trust reverse proxies
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Allowed origins for CORS (production frontend, Vercel preview URLs, localhost)
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'https://online-chess-academy-for-kids.vercel.app',
-  'https://online-chess-academy-for-kids-97ai.vercel.app',
-];
+// Production HTTP Security Headers
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    hsts: config.isProduction && !config.allowHttpLocalhost
+      ? { maxAge: 31536000, includeSubDomains: true }
+      : false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  })
+);
 
-if (config.frontendUrl) {
-  const normalized = config.frontendUrl.replace(/\/$/, '');
-  if (!allowedOrigins.includes(normalized)) {
-    allowedOrigins.push(normalized);
-  }
-}
+// Explicit origin CORS (never wildcard with credentials)
+app.use(cors(httpCorsOptions));
+app.options('*', cors(httpCorsOptions));
 
-// Core Middleware
-const corsMiddleware = cors({
-  origin: (origin, callback) => {
-    // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
-    if (!origin) return callback(null, true);
-
-    const normalized = origin.replace(/\/$/, '');
-    const isAllowed =
-      allowedOrigins.includes(normalized) ||
-      normalized.endsWith('.vercel.app') ||
-      normalized.startsWith('http://localhost:') ||
-      normalized.startsWith('http://127.0.0.1:');
-
-    if (isAllowed) {
-      return callback(null, true);
-    }
-    // Echo origin to guarantee no CORS obstruction for clients with credentials
-    return callback(null, true);
-  },
-  credentials: true,
-});
-
-app.use(corsMiddleware);
-app.options('*', corsMiddleware);
-
+// Cookies & bounded body parsers
 app.use(cookieParser());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
-// Ensure DB connection for serverless invocations
-app.use(async (req, res, next) => {
-  // Allow root '/' and '/api/health' to respond immediately without waiting on DB
-  if (req.path === '/' || req.path === '/api/health') {
-    return next();
-  }
+// Structured request correlation & access logs
+app.use(requestLogger);
 
-  try {
-    await connectDatabase();
-    next();
-  } catch (error) {
-    console.error('[Database Connection Error]', error);
-    res.status(503).json({
-      success: false,
-      message:
-        'Database connection is temporarily unavailable. Please check that MONGODB_URI is configured with a valid MongoDB Atlas connection string in your Vercel Environment Variables.',
-    });
-  }
-});
-
-// Request logging in development
-if (config.nodeEnv === 'development') {
-  app.use((req, _res, next) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
-    next();
-  });
-}
-
-// Normalize req.url if rewritten by Vercel
+// Normalize req.url if rewritten by proxy
 app.use((req, _res, next) => {
   const original =
     (req.headers['x-forwarded-uri'] as string) ||
@@ -110,20 +72,43 @@ app.use((req, _res, next) => {
   next();
 });
 
-// Root API Welcome & Health indicator (handles both '/' and '/api' when rewritten)
+// Ensure DB connection for API routes (keep health/root non-blocking)
+app.use(async (req, res, next) => {
+  if (req.path === '/' || req.path === '/api' || req.path.startsWith('/api/health')) {
+    return next();
+  }
+
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    logger.error('Database unavailable during request', {
+      service: 'chess-hero-db',
+      requestId: req.requestId,
+      errorType: error instanceof Error ? error.name : 'DbUnavailable',
+    });
+    res.status(503).json({
+      success: false,
+      message: 'Database connection is temporarily unavailable.',
+      ...(req.requestId ? { requestId: req.requestId } : {}),
+    });
+  }
+});
+
+// Root API indicator
 const welcomeHandler = (_req: express.Request, res: express.Response) => {
   res.json({
-    name: 'Kids Chess Academy API',
+    name: 'Chess Hero API',
     status: 'online',
     version: '1.0.0',
-    documentation: '/api/health',
+    health: '/api/health',
   });
 };
 
 app.get('/', welcomeHandler);
 app.get('/api', welcomeHandler);
 
-// Routes
+// Primary API Routes
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/students', studentRoutes);
@@ -134,57 +119,57 @@ app.use('/api/tournaments', tournamentRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/parent', parentRoutes);
 
-// Protected Test Endpoints for Role RBAC Verification
-app.get(
-  '/api/test-protected/teacher-only',
-  requireAuth,
-  requireRole('TEACHER'),
-  (req, res) => {
-    res.json({
-      success: true,
-      message: 'Access granted to Teacher area.',
-      user: req.user,
-    });
-  }
-);
+// Test-only RBAC smoke routes disabled in production builds
+if (!config.isProduction) {
+  app.get(
+    '/api/test-protected/teacher-only',
+    requireAuth,
+    requireRole('TEACHER'),
+    (req, res) => {
+      res.json({
+        success: true,
+        message: 'Access granted to Teacher area.',
+        user: req.user,
+      });
+    }
+  );
 
-app.get(
-  '/api/test-protected/admin-only',
-  requireAuth,
-  requireRole('ADMIN'),
-  (req, res) => {
-    res.json({
-      success: true,
-      message: 'Access granted to Admin area.',
-      user: req.user,
-    });
-  }
-);
+  app.get(
+    '/api/test-protected/admin-only',
+    requireAuth,
+    requireRole('ADMIN'),
+    (req, res) => {
+      res.json({
+        success: true,
+        message: 'Access granted to Admin area.',
+        user: req.user,
+      });
+    }
+  );
+}
 
-// 404 Handler for undefined routes
+// 404 & Centralized Safe Error Handlers
 app.use(notFoundHandler);
-
-// Centralized Error Handler
 app.use(errorHandler);
 
-// Server startup function
 export async function startServer() {
   try {
-    // Attempt database connection
-    console.log('[Startup] Connecting to MongoDB database...');
+    assertProductionConfig(process.env);
     await connectDatabase();
 
     const server = httpServer.listen(config.port, () => {
-      console.log(`[Startup] Kids Chess Academy API & WebSocket server listening on port ${config.port} (${config.nodeEnv})`);
-      console.log(`[Startup] Health check available at: http://localhost:${config.port}/api/health`);
+      logger.info('Server listening', {
+        service: 'chess-hero-startup',
+        port: config.port,
+        nodeEnv: config.nodeEnv,
+        corsOriginsCount: config.corsOrigins.length,
+      });
     });
 
-    // Graceful Shutdown
     const handleShutdown = async (signal: string) => {
-      console.log(`\n[Shutdown] Received ${signal}. Closing server gracefully...`);
+      logger.info('Graceful shutdown initiated', { service: 'chess-hero-shutdown', signal });
       server.close(async () => {
         await disconnectDatabase();
-        console.log('[Shutdown] All connections closed. Exiting process.');
         process.exit(0);
       });
     };
@@ -194,12 +179,15 @@ export async function startServer() {
 
     return server;
   } catch (error) {
-    console.error('[Startup Error] Failed to start server:', error);
+    logger.error('Fatal server startup failure', {
+      service: 'chess-hero-startup',
+      errorType: error instanceof Error ? error.name : 'StartupError',
+      message: error instanceof Error ? error.message : String(error),
+    });
     process.exit(1);
   }
 }
 
-// Automatically start if called directly
 if (require.main === module) {
   startServer();
 }

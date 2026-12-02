@@ -12,7 +12,9 @@ export class TournamentController {
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const status = req.query.status ? String(req.query.status) : undefined;
-      const tournaments = await TournamentService.listTournaments(status);
+      const page = req.query.page ? parseInt(String(req.query.page), 10) : 1;
+      const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 20;
+      const tournaments = await TournamentService.listTournaments(status, page, limit);
       res.status(200).json({
         success: true,
         tournaments,

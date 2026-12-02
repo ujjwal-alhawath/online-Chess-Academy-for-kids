@@ -649,29 +649,31 @@ export class GameService {
     limit: number;
     totalPages: number;
   }> {
+    const safePage = Math.max(1, Math.floor(Number.isFinite(page) ? page : 1));
+    const safeLimit = Math.min(50, Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 10)));
     const userObjectId = new Types.ObjectId(userId);
     const query = {
       $or: [{ whitePlayerId: userObjectId }, { blackPlayerId: userObjectId }],
     };
 
-    const skip = (page - 1) * limit;
+    const skip = (safePage - 1) * safeLimit;
 
     const [games, total] = await Promise.all([
       Game.find(query)
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limit)
-        .populate('whitePlayerId', 'username email')
-        .populate('blackPlayerId', 'username email'),
+        .limit(safeLimit)
+        .populate('whitePlayerId', 'username')
+        .populate('blackPlayerId', 'username'),
       Game.countDocuments(query),
     ]);
 
     return {
       games,
       total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit) || 1,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.ceil(total / safeLimit) || 1,
     };
   }
 }

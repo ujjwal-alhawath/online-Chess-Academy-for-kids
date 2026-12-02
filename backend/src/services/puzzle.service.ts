@@ -35,8 +35,8 @@ export class PuzzleService {
     limit: number;
     totalPages: number;
   }> {
-    const page = filter.page || 1;
-    const limit = filter.limit || 10;
+    const page = Math.max(1, Math.floor(Number.isFinite(filter.page) ? filter.page! : 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number.isFinite(filter.limit) ? filter.limit! : 10)));
     const skip = (page - 1) * limit;
 
     const query: Record<string, unknown> = {};
@@ -547,18 +547,20 @@ export class PuzzleService {
     limit: number;
     totalPages: number;
   }> {
+    const safePage = Math.max(1, Math.floor(Number.isFinite(page) ? page : 1));
+    const safeLimit = Math.min(50, Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 10)));
     const student = await StudentProfile.findOne({ userId });
     if (!student) {
-      return { attempts: [], total: 0, page: 1, limit: 10, totalPages: 1 };
+      return { attempts: [], total: 0, page: safePage, limit: safeLimit, totalPages: 1 };
     }
 
-    const skip = (page - 1) * limit;
+    const skip = (safePage - 1) * safeLimit;
 
     const [attempts, total] = await Promise.all([
       PuzzleAttempt.find({ studentId: student._id })
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limit)
+        .limit(safeLimit)
         .populate('puzzleId', 'title theme difficulty xpReward'),
       PuzzleAttempt.countDocuments({ studentId: student._id }),
     ]);
@@ -566,9 +568,9 @@ export class PuzzleService {
     return {
       attempts,
       total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit) || 1,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.ceil(total / safeLimit) || 1,
     };
   }
 }

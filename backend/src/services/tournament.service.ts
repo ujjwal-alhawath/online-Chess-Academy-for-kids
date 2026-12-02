@@ -227,15 +227,26 @@ export class TournamentService {
   }
 
   /**
-   * List tournaments with participant counts and safe winner details
+   * List tournaments with safe pagination, participant counts, and safe winner details
    */
-  static async listTournaments(statusFilter?: string) {
+  static async listTournaments(
+    statusFilter?: string,
+    page: number = 1,
+    limit: number = 20
+  ) {
     const query: Record<string, unknown> = {};
     if (statusFilter && statusFilter !== 'ALL') {
       query.status = statusFilter;
     }
 
-    const tournaments = await Tournament.find(query).sort({ createdAt: -1 });
+    const safePage = Math.max(1, Math.floor(Number.isFinite(page) ? page : 1));
+    const safeLimit = Math.min(50, Math.max(1, Math.floor(Number.isFinite(limit) ? limit : 20)));
+    const skip = (safePage - 1) * safeLimit;
+
+    const tournaments = await Tournament.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(safeLimit);
     const tournamentIds = tournaments.map((t) => t._id);
 
     const counts = await TournamentParticipant.aggregate<{

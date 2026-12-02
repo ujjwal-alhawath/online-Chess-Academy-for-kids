@@ -3,6 +3,7 @@ import {
   StudentProfile,
   Badge,
   StudentBadge,
+  DailyChallenge,
   XpTransaction,
   XpSourceType,
 } from '../models';
@@ -257,6 +258,55 @@ export class GamificationService {
       unlocked: true,
       alreadyHad: false,
     };
+  }
+
+  /**
+   * Fetch today's Daily Challenge or atomically provision a rotating daily challenge
+   * so students never hit empty challenge banners after UTC midnight rollover.
+   */
+  static async getTodayChallenge(now: Date = new Date()) {
+    const todayDate = now.toISOString().split('T')[0];
+    const templates = [
+      {
+        title: 'Tactical Sharpshooter',
+        description: 'Solve 2 tactical chess puzzles to boost your pattern vision!',
+        type: 'SOLVE_PUZZLES' as const,
+        targetCount: 2,
+        xpReward: 50,
+      },
+      {
+        title: 'Battle the AI Coach',
+        description: 'Play and finish 1 full chess game against the AI Coach today!',
+        type: 'PLAY_AI_GAME' as const,
+        targetCount: 1,
+        xpReward: 40,
+      },
+      {
+        title: 'Lesson Explorer',
+        description: 'Complete 1 guided academy lesson to level up your chess knowledge!',
+        type: 'COMPLETE_LESSON' as const,
+        targetCount: 1,
+        xpReward: 50,
+      },
+    ];
+
+    const slot = now.getUTCDate() % templates.length;
+    const chosen = templates[slot];
+
+    return DailyChallenge.findOneAndUpdate(
+      { date: todayDate },
+      {
+        $setOnInsert: {
+          date: todayDate,
+          title: chosen.title,
+          description: chosen.description,
+          type: chosen.type,
+          targetCount: chosen.targetCount,
+          xpReward: chosen.xpReward,
+        },
+      },
+      { upsert: true, new: true }
+    );
   }
 }
 

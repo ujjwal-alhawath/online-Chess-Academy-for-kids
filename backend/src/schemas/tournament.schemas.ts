@@ -33,3 +33,17 @@ export const createTournamentSchema = z.object({
 });
 
 export type CreateTournamentInput = z.infer<typeof createTournamentSchema>;
+
+export const tournamentQuerySchema = z.object({
+  status: z
+    .enum(['ALL', 'DRAFT', 'REGISTRATION_OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'])
+    .optional(),
+  page: z
+    .string()
+    .optional()
+    .transform((val) => (val ? Math.max(1, parseInt(val, 10) || 1) : 1)),
+  limit: z
+    .string()
+    .optional()
+    .transform((val) => (val ? Math.min(50, Math.max(1, parseInt(val, 10) || 20)) : 20)),
+});

@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import joblib
 import pandas as pd
-from fastapi import FastAPI, Header, HTTPException, status
+from fastapi import FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from ml.features.explain import (
     build_top_factors,
@@ -21,9 +29,16 @@ from ml.features.schema import (
     PredictLearningRiskResponse,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_ROOT = REPO_ROOT / "ml" / "models"
 PRODUCTION_STATUS_PATH = MODELS_ROOT / "production_status.json"
+DEFAULT_DEV_SECRET = "dev_internal_ml_secret_phase12_chess_hero_2026"
+
+logger = logging.getLogger("chess_hero_ml")
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+logger.setLevel(logging.INFO)
 
 
 class _LoadedModelState:
@@ -81,22 +96,69 @@ class _LoadedModelState:
         )
 
 
-def _get_internal_secret() -> str:
-    return os.environ.get(
-        "ML_INTERNAL_SECRET",
-        "dev_internal_ml_secret_phase12_chess_hero_2026",
+def _is_production_env() -> bool:
+    return (
+        os.environ.get("NODE_ENV", "").lower() == "production"
+        or os.environ.get("ENVIRONMENT", "").lower() == "production"
     )
 
 
+def _get_internal_secret() -> str:
+    secret = os.environ.get("ML_INTERNAL_SECRET", "").strip()
+    if _is_production_env():
+        if not secret or len(secret) < 24 or secret == DEFAULT_DEV_SECRET:
+            raise RuntimeError(
+                "ML_INTERNAL_SECRET must be set to a strong (>=24 char) non-default secret in production."
+            )
+        return secret
+    return secret or DEFAULT_DEV_SECRET
+
+
 def create_app() -> FastAPI:
+    expected_secret = _get_internal_secret()
+
     app = FastAPI(
         title="Chess Hero Explainable ML Service",
         version="1.0.0",
         docs_url=None,
         redoc_url=None,
+        openapi_url=None,
     )
     state = _LoadedModelState()
     state.load()
+
+    @app.middleware("http")
+    async def require_internal_secret_middleware(request: Request, call_next):
+        if request.url.path.startswith("/internal/"):
+            secret_hdr = request.headers.get("x-internal-ml-secret")
+            if not secret_hdr:
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={"detail": "Missing internal ML authentication secret"},
+                )
+            if not hmac.compare_digest(secret_hdr, expected_secret):
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"detail": "Invalid internal ML authentication secret"},
+                )
+        return await call_next(request)
+
+    @app.exception_handler(Exception)
+    async def safe_unhandled_exception_handler(_req: Request, exc: Exception) -> JSONResponse:
+        logger.error(
+            json.dumps(
+                {
+                    "service": "chess-hero-ml",
+                    "level": "ERROR",
+                    "errorType": type(exc).__name__,
+                    "message": "Unhandled ML inference error",
+                }
+            )
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal prediction error"},
+        )
 
     @app.get("/health")
     def health() -> Dict[str, Any]:
@@ -124,7 +186,7 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing internal ML authentication secret",
             )
-        if x_internal_ml_secret != _get_internal_secret():
+        if not hmac.compare_digest(x_internal_ml_secret, expected_secret):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid internal ML authentication secret",

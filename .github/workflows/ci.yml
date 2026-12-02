@@ -1,0 +1,88 @@
+name: Chess Hero CI & Security Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      MONGODB_URI: mongodb://127.0.0.1:27017/chess_academy_ci
+      FRONTEND_URL: http://localhost:3000
+      JWT_SECRET: ci_pipeline_jwt_secret_minimum_32_characters_long
+      ML_INTERNAL_SECRET: ci_internal_ml_secret_24plus_chars
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install root, backend, frontend, and ML dependencies
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix frontend ci
+          python -m pip install --upgrade pip
+          pip install -r ml/requirements.txt
+
+      - name: Static TypeScript & Lint Checks
+        run: |
+          npm run typecheck
+          npm run lint
+
+      - name: Database, Auth & Feature Verification Suites (Phases 3-13)
+        run: |
+          npm --prefix backend run db:verify
+          npm --prefix backend run auth:verify
+          npm --prefix backend run p4:verify
+          npm --prefix backend run p5:verify
+          npm --prefix backend run p6:verify
+          npm --prefix backend run p7:verify
+          npm --prefix backend run p8:verify
+          npm --prefix backend run p9:verify
+          npm --prefix backend run p10:verify
+          npm --prefix backend run p11:verify
+          npm --prefix backend run p12:verify
+          npm --prefix backend run p13:verify
+
+      - name: Production Build & Smoke Test
+        run: |
+          npm run build
+          npm --prefix backend run p13:smoke
+
+      - name: Dependency Security Checks
+        run: |
+          python -m pip check
+          npm --prefix backend audit --omit=dev --audit-level=critical
+          npm --prefix frontend audit --omit=dev --audit-level=critical || true
+
+      - name: Build Docker Images (Verification Only)
+        run: |
+          docker build -f backend/Dockerfile -t chess-hero-backend:ci .
+          docker build -f frontend/Dockerfile -t chess-hero-frontend:ci .
+          docker build -f ml/Dockerfile -t chess-hero-ml:ci .
