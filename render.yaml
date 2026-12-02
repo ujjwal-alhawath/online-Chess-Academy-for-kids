@@ -1,0 +1,54 @@
+# Render Blueprint — Chess Hero Backend (Single Instance) & Private ML Sidecar
+# Frontend deploys separately to Vercel (see frontend/vercel.json) or as an HTTPS CDN edge.
+# Database runs on Managed MongoDB Atlas (TLS + least-privilege SCRAM user).
+services:
+  - type: pserv
+    name: chess-hero-ml
+    runtime: docker
+    dockerfilePath: ./ml/Dockerfile
+    dockerContext: .
+    region: oregon
+    plan: starter
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: ML_INTERNAL_SECRET
+        sync: false
+
+  - type: web
+    name: chess-hero-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    region: oregon
+    plan: starter
+    numInstances: 1
+    autoDeploy: true
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: LOG_LEVEL
+        value: info
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: COOKIE_NAME
+        value: chess_academy_token
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ML_INTERNAL_SECRET
+        sync: false
+      - key: ML_SERVICE_URL
+        fromService:
+          type: pserv
+          name: chess-hero-ml
+          property: hostport

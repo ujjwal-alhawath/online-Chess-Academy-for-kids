@@ -1,5 +1,9 @@
 const isProduction = process.env.NODE_ENV === 'production';
 
+const connectSrc = isProduction
+  ? "connect-src 'self' https: wss:"
+  : "connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https: wss:";
+
 const cspDirectives = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
@@ -7,7 +11,7 @@ const cspDirectives = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https: wss:",
+  connectSrc,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

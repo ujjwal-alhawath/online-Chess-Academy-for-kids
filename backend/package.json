@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.ts\"",
     "db:verify": "tsx src/scripts/verifyDb.ts",
+    "db:indexes": "tsx src/scripts/syncIndexes.ts",
     "db:seed": "tsx src/scripts/seed.ts",
     "auth:verify": "tsx src/scripts/verifyAuth.ts",
     "p4:verify": "tsx src/scripts/verifyPhase4.ts",
@@ -23,6 +24,8 @@
     "p12:verify": "tsx src/scripts/verifyPhase12.ts",
     "p13:verify": "tsx src/scripts/verifyPhase13Security.ts",
     "p13:smoke": "tsx src/scripts/smokeProduction.ts",
+    "p14:verify": "tsx src/scripts/verifyPhase14Deploy.ts",
+    "p14:smoke-remote": "tsx src/scripts/smokeRemote.ts",
     "ml:dataset": "tsx src/scripts/mlDataset.ts"
   },
   "dependencies": {

@@ -118,6 +118,20 @@ if (isProduction) {
   assertProductionConfig(process.env);
 }
 
+export function normalizeServiceUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return `http://${trimmed}`;
+}
+
+export function resolveMlServiceUrl(): string {
+  const raw = process.env.ML_SERVICE_URL || config.mlServiceUrl || 'http://127.0.0.1:8001';
+  return normalizeServiceUrl(raw);
+}
+
 const frontendUrl =
   process.env.FRONTEND_URL || (!isProduction ? 'http://localhost:3000' : '');
 
@@ -134,7 +148,7 @@ export const config = {
     process.env.JWT_SECRET || (!isProduction ? 'dev_jwt_secret_phase3_default_key' : ''),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   cookieName: process.env.COOKIE_NAME || 'chess_academy_token',
-  mlServiceUrl: process.env.ML_SERVICE_URL || 'http://127.0.0.1:8001',
+  mlServiceUrl: normalizeServiceUrl(process.env.ML_SERVICE_URL || 'http://127.0.0.1:8001'),
   mlInternalSecret:
     process.env.ML_INTERNAL_SECRET ||
     (!isProduction ? 'dev_internal_ml_secret_phase12_chess_hero_2026' : ''),

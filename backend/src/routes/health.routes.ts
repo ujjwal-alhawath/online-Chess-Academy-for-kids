@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
-import { config } from '../config/env';
+import { config, resolveMlServiceUrl } from '../config/env';
 
 const router = Router();
 
@@ -10,7 +10,7 @@ async function probeMlService(): Promise<{
   modelVersion: string | null;
 }> {
   try {
-    const mlUrl = (process.env.ML_SERVICE_URL || config.mlServiceUrl).replace(/\/+$/, '');
+    const mlUrl = resolveMlServiceUrl();
     const resp = await fetch(`${mlUrl}/health`, {
       signal: AbortSignal.timeout(500),
     });

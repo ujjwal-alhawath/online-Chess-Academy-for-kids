@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Types } from 'mongoose';
-import { config } from '../config/env';
+import { config, resolveMlServiceUrl } from '../config/env';
 import { SkillId } from '../config/skills';
 import {
   LearningRiskClass,
@@ -80,10 +80,7 @@ interface PythonPredictResponse {
 }
 
 function getMlServiceUrl(): string {
-  return (process.env.ML_SERVICE_URL || config.mlServiceUrl || 'http://127.0.0.1:8001').replace(
-    /\/+$/,
-    ''
-  );
+  return resolveMlServiceUrl();
 }
 
 function getMlInternalSecret(): string {

@@ -1,4 +1,4 @@
-name: Chess Hero CI & Security Pipeline
+name: Chess Hero CI & Deployment Pipeline
 
 on:
   push:
@@ -55,9 +55,10 @@ jobs:
           npm run typecheck
           npm run lint
 
-      - name: Database, Auth & Feature Verification Suites (Phases 3-13)
+      - name: Database, Auth & Feature Verification Suites (Phases 3-14)
         run: |
           npm --prefix backend run db:verify
+          npm --prefix backend run db:indexes
           npm --prefix backend run auth:verify
           npm --prefix backend run p4:verify
           npm --prefix backend run p5:verify
@@ -69,8 +70,9 @@ jobs:
           npm --prefix backend run p11:verify
           npm --prefix backend run p12:verify
           npm --prefix backend run p13:verify
+          npm --prefix backend run p14:verify
 
-      - name: Production Build & Smoke Test
+      - name: Production Build & Built-Stack Smoke Test
         run: |
           npm run build
           npm --prefix backend run p13:smoke
@@ -84,5 +86,55 @@ jobs:
       - name: Build Docker Images (Verification Only)
         run: |
           docker build -f backend/Dockerfile -t chess-hero-backend:ci .
-          docker build -f frontend/Dockerfile -t chess-hero-frontend:ci .
+          docker build -f frontend/Dockerfile --build-arg NEXT_PUBLIC_API_URL=/api --build-arg NEXT_PUBLIC_SOCKET_URL=https://api.example.com -t chess-hero-frontend:ci .
           docker build -f ml/Dockerfile -t chess-hero-ml:ci .
+
+  deploy-and-smoke:
+    needs: verify-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install backend dependencies for remote smoke check
+        run: npm --prefix backend ci
+
+      - name: Trigger Render Backend & Private ML Deploy (if secret configured)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+            echo "Render deploy hook triggered."
+          else
+            echo "SKIPPED: secrets.RENDER_DEPLOY_HOOK_URL not configured yet."
+          fi
+
+      - name: Trigger Vercel Frontend Deploy (if secret configured)
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$VERCEL_DEPLOY_HOOK_URL"
+            echo "Vercel deploy hook triggered."
+          else
+            echo "SKIPPED: secrets.VERCEL_DEPLOY_HOOK_URL not configured yet."
+          fi
+
+      - name: Run Live Production/Staging Smoke Test (if target URLs configured)
+        env:
+          PROD_FRONTEND_URL: ${{ secrets.PROD_FRONTEND_URL }}
+          PROD_BACKEND_URL: ${{ secrets.PROD_BACKEND_URL }}
+        run: |
+          if [ -n "$PROD_FRONTEND_URL" ] && [ -n "$PROD_BACKEND_URL" ]; then
+            npm --prefix backend run p14:smoke-remote -- --frontend="$PROD_FRONTEND_URL" --backend="$PROD_BACKEND_URL" --require-live
+          else
+            echo "SKIPPED: secrets.PROD_FRONTEND_URL / secrets.PROD_BACKEND_URL not configured yet."
+          fi
