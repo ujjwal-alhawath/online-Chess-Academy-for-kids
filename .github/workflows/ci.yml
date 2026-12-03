@@ -71,6 +71,7 @@ jobs:
           npm --prefix backend run p12:verify
           npm --prefix backend run p13:verify
           npm --prefix backend run p14:verify
+          npm --prefix backend run p14_1:verify
 
       - name: Production Build & Built-Stack Smoke Test
         run: |

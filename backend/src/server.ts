@@ -166,11 +166,24 @@ export async function startServer() {
       });
     });
 
+    let isShuttingDown = false;
     const handleShutdown = async (signal: string) => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
       logger.info('Graceful shutdown initiated', { service: 'chess-hero-shutdown', signal });
-      server.close(async () => {
-        await disconnectDatabase();
-        process.exit(0);
+
+      const forceExitTimer = setTimeout(() => {
+        logger.warn('Forced shutdown timeout reached after 20s', { service: 'chess-hero-shutdown' });
+        process.exit(1);
+      }, 20000);
+      forceExitTimer.unref();
+
+      io.close(async () => {
+        server.close(async () => {
+          await disconnectDatabase();
+          clearTimeout(forceExitTimer);
+          process.exit(0);
+        });
       });
     };
 

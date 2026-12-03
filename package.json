@@ -27,6 +27,7 @@
     "p13:verify": "npm --prefix backend run p13:verify",
     "p13:smoke": "npm --prefix backend run p13:smoke",
     "p14:verify": "npm --prefix backend run p14:verify",
+    "p14_1:verify": "npm --prefix backend run p14_1:verify",
     "p14:smoke-remote": "npm --prefix backend run p14:smoke-remote",
     "ml:dataset": "npm --prefix backend run ml:dataset",
     "ml:train": "python -m ml.training.train",

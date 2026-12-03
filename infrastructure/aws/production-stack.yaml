@@ -1,0 +1,636 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Chess Hero (Phase 14.1) — Production AWS ECS Fargate (Single-Instance Socket.IO Backend
+  + Private ML Sidecar), VPC Public/Private Subnets, ALB HTTPS/WSS, AWS Secrets Manager,
+  and CloudWatch Monitoring/Alarms. MongoDB stays on Managed MongoDB Atlas.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: chess-hero
+  BackendImageUri:
+    Type: String
+    Description: ECR URI:tag for chess-hero-backend container
+  MlImageUri:
+    Type: String
+    Description: ECR URI:tag for chess-hero-ml container
+  AcmCertificateArn:
+    Type: String
+    Description: ACM SSL certificate ARN for https://api.<domain>
+  FrontendUrl:
+    Type: String
+    Description: Production HTTPS frontend origin (e.g. https://your-domain.com)
+  CorsOrigins:
+    Type: String
+    Description: Comma-separated allowed CORS origins (e.g. https://your-domain.com)
+  MongoDbUriSecret:
+    Type: String
+    NoEcho: true
+    Description: MongoDB Atlas TLS connection URI for chess_academy_prod
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: JWT signing secret (>=32 random characters)
+  MlInternalSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+    Description: Internal secret (>=24 chars) protecting /internal/predict/learning-risk
+  AlertEmail:
+    Type: String
+    Description: Email address subscribed to CloudWatch production operational alarms
+
+Resources:
+  # ============================================================================
+  # 1. VPC Networking (2 Public Subnets for ALB + 2 Private Subnets for ECS/ML)
+  # ============================================================================
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-vpc"
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+
+  VpcGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: 10.20.1.0/24
+      MapPublicIpOnLaunch: true
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: 10.20.2.0/24
+      MapPublicIpOnLaunch: true
+
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: 10.20.11.0/24
+      MapPublicIpOnLaunch: false
+
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: 10.20.12.0/24
+      MapPublicIpOnLaunch: false
+
+  NatEip:
+    Type: AWS::EC2::EIP
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      Domain: vpc
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnetA
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+
+  PrivateDefaultRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  PrivateAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetA
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetB
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ============================================================================
+  # 2. Strict Security Groups (ALB -> Backend:5000 -> Private ML:8001)
+  # ============================================================================
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public HTTPS/WSS ingress for Chess Hero ALB
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow port 5000 strictly from ALB
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5000
+          ToPort: 5000
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+
+  MlSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Private ML sidecar ingress strictly from Backend ECS SG
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8001
+          ToPort: 8001
+          SourceSecurityGroupId: !Ref BackendSecurityGroup
+
+  # ============================================================================
+  # 3. Application Load Balancer (HTTPS + WSS idle_timeout=300s + Sticky Drain)
+  # ============================================================================
+  ChessHeroAlb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${ProjectName}-alb"
+      Scheme: internet-facing
+      Type: application
+      Subnets:
+        - !Ref PublicSubnetA
+        - !Ref PublicSubnetB
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      LoadBalancerAttributes:
+        - Key: idle_timeout.timeout_seconds
+          Value: "300"
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: "true"
+
+  BackendTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ProjectName}-be-tg"
+      VpcId: !Ref Vpc
+      Port: 5000
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckPath: /api/health/ready
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: "200"
+      TargetGroupAttributes:
+        - Key: stickiness.enabled
+          Value: "true"
+        - Key: stickiness.type
+          Value: lb_cookie
+        - Key: stickiness.lb_cookie.duration_seconds
+          Value: "86400"
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+
+  HttpRedirectListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ChessHeroAlb
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: "443"
+            StatusCode: HTTP_301
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ChessHeroAlb
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref AcmCertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref BackendTargetGroup
+
+  # ============================================================================
+  # 4. Secrets Manager, IAM Roles & CloudWatch Logs
+  # ============================================================================
+  ChessHeroAppSecrets:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${ProjectName}/production/secrets"
+      Description: Sensitive runtime credentials for Chess Hero Backend and Private ML Sidecar
+      SecretString: !Sub
+        - '{"MONGODB_URI":"${MongoUri}","JWT_SECRET":"${Jwt}","ML_INTERNAL_SECRET":"${MlSec}"}'
+        - MongoUri: !Ref MongoDbUriSecret
+          Jwt: !Ref JwtSecret
+          MlSec: !Ref MlInternalSecret
+
+  EcsTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: ReadAppSecrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref ChessHeroAppSecrets
+
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ProjectName}-backend"
+      RetentionInDays: 30
+
+  MlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ProjectName}-ml"
+      RetentionInDays: 30
+
+  # ============================================================================
+  # 5. ECS Cluster, Private Service Connect Namespace & Fargate Services
+  # ============================================================================
+  ServiceConnectNamespace:
+    Type: AWS::ServiceDiscovery::HttpNamespace
+    Properties:
+      Name: chess-hero.internal
+
+  ChessHeroCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${ProjectName}-cluster"
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+
+  MlTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-ml"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: "512"
+      Memory: "1024"
+      ExecutionRoleArn: !Ref EcsTaskExecutionRole
+      ContainerDefinitions:
+        - Name: ml-service
+          Image: !Ref MlImageUri
+          Essential: true
+          PortMappings:
+            - Name: ml-http
+              ContainerPort: 8001
+              Protocol: tcp
+          Environment:
+            - Name: ENVIRONMENT
+              Value: production
+          Secrets:
+            - Name: ML_INTERNAL_SECRET
+              ValueFrom: !Sub "${ChessHeroAppSecrets}:ML_INTERNAL_SECRET::"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref MlLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ml
+
+  MlService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub "${ProjectName}-ml"
+      Cluster: !Ref ChessHeroCluster
+      TaskDefinition: !Ref MlTaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: 1
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets:
+            - !Ref PrivateSubnetA
+            - !Ref PrivateSubnetB
+          SecurityGroups:
+            - !Ref MlSecurityGroup
+      ServiceConnectConfiguration:
+        Enabled: true
+        Namespace: !GetAtt ServiceConnectNamespace.Arn
+        Services:
+          - PortName: ml-http
+            DiscoveryName: chess-hero-ml
+            ClientAliases:
+              - Port: 8001
+                DnsName: chess-hero-ml
+
+  BackendTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-backend"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: "512"
+      Memory: "1024"
+      ExecutionRoleArn: !Ref EcsTaskExecutionRole
+      ContainerDefinitions:
+        - Name: backend
+          Image: !Ref BackendImageUri
+          Essential: true
+          StopTimeout: 30
+          PortMappings:
+            - ContainerPort: 5000
+              Protocol: tcp
+          Environment:
+            - Name: NODE_ENV
+              Value: production
+            - Name: PORT
+              Value: "5000"
+            - Name: LOG_LEVEL
+              Value: info
+            - Name: FRONTEND_URL
+              Value: !Ref FrontendUrl
+            - Name: CORS_ORIGINS
+              Value: !Ref CorsOrigins
+            - Name: ML_SERVICE_URL
+              Value: http://chess-hero-ml:8001
+            - Name: COOKIE_NAME
+              Value: chess_academy_token
+          Secrets:
+            - Name: MONGODB_URI
+              ValueFrom: !Sub "${ChessHeroAppSecrets}:MONGODB_URI::"
+            - Name: JWT_SECRET
+              ValueFrom: !Sub "${ChessHeroAppSecrets}:JWT_SECRET::"
+            - Name: ML_INTERNAL_SECRET
+              ValueFrom: !Sub "${ChessHeroAppSecrets}:ML_INTERNAL_SECRET::"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref BackendLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: backend
+
+  BackendService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - HttpsListener
+      - MlService
+    Properties:
+      ServiceName: !Sub "${ProjectName}-backend"
+      Cluster: !Ref ChessHeroCluster
+      TaskDefinition: !Ref BackendTaskDefinition
+      LaunchType: FARGATE
+      # Strictly single instance to preserve Phase 7/8 in-memory Socket.IO rooms & locks
+      DesiredCount: 1
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      HealthCheckGracePeriodSeconds: 60
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets:
+            - !Ref PrivateSubnetA
+            - !Ref PrivateSubnetB
+          SecurityGroups:
+            - !Ref BackendSecurityGroup
+      LoadBalancers:
+        - ContainerName: backend
+          ContainerPort: 5000
+          TargetGroupArn: !Ref BackendTargetGroup
+      ServiceConnectConfiguration:
+        Enabled: true
+        Namespace: !GetAtt ServiceConnectNamespace.Arn
+
+  # ============================================================================
+  # 6. CloudWatch Metric Filters & Production Alerts (SNS)
+  # ============================================================================
+  OpsAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${ProjectName}-ops-alerts"
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  MongoFailureMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref BackendLogGroup
+      FilterPattern: '{ ($.service = "database" || $.service = "chess-hero-db") && $.level = "ERROR" }'
+      MetricTransformations:
+        - MetricNamespace: ChessHero/Production
+          MetricName: MongoConnectivityErrors
+          MetricValue: "1"
+
+  MlUnavailableMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref BackendLogGroup
+      FilterPattern: '{ $.eventType = "ML_SIDECAR_UNAVAILABLE" }'
+      MetricTransformations:
+        - MetricNamespace: ChessHero/Production
+          MetricName: MlSidecarUnavailableEvents
+          MetricValue: "1"
+
+  BackendRestartMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref BackendLogGroup
+      FilterPattern: '{ $.service = "chess-hero-startup" }'
+      MetricTransformations:
+        - MetricNamespace: ChessHero/Production
+          MetricName: BackendStartupCount
+          MetricValue: "1"
+
+  BackendUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-backend-unhealthy"
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt BackendTargetGroup.TargetGroupFullName
+        - Name: LoadBalancer
+          Value: !GetAtt ChessHeroAlb.LoadBalancerFullName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref OpsAlertTopic]
+
+  BackendHigh5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-backend-high-5xx"
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt ChessHeroAlb.LoadBalancerFullName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsAlertTopic]
+
+  BackendCpuHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-backend-cpu-high"
+      Namespace: AWS/ECS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ChessHeroCluster
+        - Name: ServiceName
+          Value: !GetAtt BackendService.Name
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions: [!Ref OpsAlertTopic]
+
+  BackendMemoryHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-backend-memory-high"
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ChessHeroCluster
+        - Name: ServiceName
+          Value: !GetAtt BackendService.Name
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions: [!Ref OpsAlertTopic]
+
+  MongoConnectivityAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-mongodb-connectivity-failure"
+      Namespace: ChessHero/Production
+      MetricName: MongoConnectivityErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsAlertTopic]
+
+  MlSidecarUnavailableAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-ml-sidecar-unavailable"
+      Namespace: ChessHero/Production
+      MetricName: MlSidecarUnavailableEvents
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsAlertTopic]
+
+  BackendRepeatedRestartsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-backend-repeated-restarts"
+      Namespace: ChessHero/Production
+      MetricName: BackendStartupCount
+      Statistic: Sum
+      Period: 600
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsAlertTopic]
+
+Outputs:
+  AlbDnsName:
+    Description: Point api.your-domain.com CNAME/Alias record here
+    Value: !GetAtt ChessHeroAlb.DNSName
+  BackendServiceName:
+    Value: !GetAtt BackendService.Name
+  MlPrivateServiceName:
+    Value: !GetAtt MlService.Name
+  SecretsArn:
+    Value: !Ref ChessHeroAppSecrets

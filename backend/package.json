@@ -25,6 +25,7 @@
     "p13:verify": "tsx src/scripts/verifyPhase13Security.ts",
     "p13:smoke": "tsx src/scripts/smokeProduction.ts",
     "p14:verify": "tsx src/scripts/verifyPhase14Deploy.ts",
+    "p14_1:verify": "tsx src/scripts/verifyPhase14Aws.ts",
     "p14:smoke-remote": "tsx src/scripts/smokeRemote.ts",
     "ml:dataset": "tsx src/scripts/mlDataset.ts"
   },

@@ -1,0 +1,108 @@
+name: Chess Hero AWS ECS Deployment (OIDC Manual Trigger)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_environment:
+        description: Target AWS environment
+        required: true
+        default: production
+        type: choice
+        options:
+          - staging
+          - production
+      run_remote_smoke:
+        description: Run live smoke check after ECS rollout stabilizes
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-push-and-deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.deploy_environment }}
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-west-2' }}
+      ECS_CLUSTER: chess-hero-cluster
+      ECS_BACKEND_SERVICE: chess-hero-backend
+      ECS_ML_SERVICE: chess-hero-ml
+      ECR_BACKEND_REPO: chess-hero-backend
+      ECR_ML_REPO: chess-hero-ml
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate AWS OIDC Configuration
+        run: |
+          if [ -z "${{ secrets.AWS_DEPLOY_ROLE_ARN }}" ]; then
+            echo "Missing secrets.AWS_DEPLOY_ROLE_ARN (provision infrastructure/aws/bootstrap-ci-oidc.yaml first)."
+            exit 1
+          fi
+
+      - name: Configure AWS Credentials via OIDC Federation (No Static Keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & Push Backend Docker Image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -f backend/Dockerfile -t "$ECR_REGISTRY/$ECR_BACKEND_REPO:$IMAGE_TAG" -t "$ECR_REGISTRY/$ECR_BACKEND_REPO:latest" .
+          docker push "$ECR_REGISTRY/$ECR_BACKEND_REPO:$IMAGE_TAG"
+          docker push "$ECR_REGISTRY/$ECR_BACKEND_REPO:latest"
+
+      - name: Build & Push Private ML Sidecar Docker Image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -f ml/Dockerfile -t "$ECR_REGISTRY/$ECR_ML_REPO:$IMAGE_TAG" -t "$ECR_REGISTRY/$ECR_ML_REPO:latest" .
+          docker push "$ECR_REGISTRY/$ECR_ML_REPO:$IMAGE_TAG"
+          docker push "$ECR_REGISTRY/$ECR_ML_REPO:latest"
+
+      - name: Roll Out Private ML Service then Backend ECS Service
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          # Update Private ML task definition
+          aws ecs describe-task-definition --task-definition "$ECS_ML_SERVICE" --query taskDefinition > ml-task-def.json
+          node -e "const td = require('./ml-task-def.json'); delete td.taskDefinitionArn; delete td.revision; delete td.status; delete td.requiresAttributes; delete td.compatibilities; delete td.registeredAt; delete td.registeredBy; td.containerDefinitions[0].image = '${{ env.ECR_REGISTRY }}/${{ env.ECR_ML_REPO }}:${{ env.IMAGE_TAG }}'; require('fs').writeFileSync('ml-task-reg.json', JSON.stringify(td));"
+          ML_TD_ARN=$(aws ecs register-task-definition --cli-input-json file://ml-task-reg.json --query 'taskDefinition.taskDefinitionArn' --output text)
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_ML_SERVICE" --task-definition "$ML_TD_ARN" --force-new-deployment
+
+          # Update Single-Instance Backend task definition
+          aws ecs describe-task-definition --task-definition "$ECS_BACKEND_SERVICE" --query taskDefinition > be-task-def.json
+          node -e "const td = require('./be-task-def.json'); delete td.taskDefinitionArn; delete td.revision; delete td.status; delete td.requiresAttributes; delete td.compatibilities; delete td.registeredAt; delete td.registeredBy; td.containerDefinitions[0].image = '${{ env.ECR_REGISTRY }}/${{ env.ECR_BACKEND_REPO }}:${{ env.IMAGE_TAG }}'; require('fs').writeFileSync('be-task-reg.json', JSON.stringify(td));"
+          BE_TD_ARN=$(aws ecs register-task-definition --cli-input-json file://be-task-reg.json --query 'taskDefinition.taskDefinitionArn' --output text)
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_BACKEND_SERVICE" --task-definition "$BE_TD_ARN" --force-new-deployment
+
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_ML_SERVICE" "$ECS_BACKEND_SERVICE"
+
+      - name: Setup Node.js 20 & Run Remote Production Smoke Test
+        if: ${{ github.event.inputs.run_remote_smoke == true && secrets.PROD_FRONTEND_URL != '' && secrets.PROD_BACKEND_URL != '' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Execute Live AWS Smoke Check
+        if: ${{ github.event.inputs.run_remote_smoke == true && secrets.PROD_FRONTEND_URL != '' && secrets.PROD_BACKEND_URL != '' }}
+        env:
+          PROD_FRONTEND_URL: ${{ secrets.PROD_FRONTEND_URL }}
+          PROD_BACKEND_URL: ${{ secrets.PROD_BACKEND_URL }}
+        run: |
+          npm --prefix backend ci
+          npm --prefix backend run p14:smoke-remote -- --frontend="$PROD_FRONTEND_URL" --backend="$PROD_BACKEND_URL" --require-live

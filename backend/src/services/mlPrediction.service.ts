@@ -3,6 +3,7 @@ import path from 'path';
 import { Types } from 'mongoose';
 import { config, resolveMlServiceUrl } from '../config/env';
 import { SkillId } from '../config/skills';
+import { logger } from '../utils/logger';
 import {
   LearningRiskClass,
   ModelPredictionLog,
@@ -77,6 +78,22 @@ interface PythonPredictResponse {
   riskLevel?: MLRiskLevel | null;
   predictionLabel?: 'READY' | 'MODERATE_CHALLENGE' | 'ELEVATED_STRUGGLE_RISK' | null;
   topFactors?: MLExplainableFactorDTO[];
+}
+
+const ML_FALLBACK_WARN_INTERVAL_MS = 60000;
+let lastMlUnavailableWarnAt = 0;
+
+function logMlUnavailableThrottled(reason: string): void {
+  const now = Date.now();
+  if (now - lastMlUnavailableWarnAt < ML_FALLBACK_WARN_INTERVAL_MS) {
+    return;
+  }
+  lastMlUnavailableWarnAt = now;
+  logger.warn('ML sidecar unavailable; deterministic Phase 10+11 fallback active', {
+    service: 'chess-hero-ml-client',
+    eventType: 'ML_SIDECAR_UNAVAILABLE',
+    reason,
+  });
 }
 
 function getMlServiceUrl(): string {
@@ -266,6 +283,7 @@ export class MLPredictionService {
       });
 
       if (!response.ok) {
+        logMlUnavailableThrottled(`HTTP_${response.status}`);
         return buildFallbackResult(
           'FALLBACK_UNAVAILABLE',
           `ML service responded HTTP ${response.status}; using deterministic adaptive engine.`
@@ -274,6 +292,7 @@ export class MLPredictionService {
       pyPayload = (await response.json()) as PythonPredictResponse;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'ML connection unavailable';
+      logMlUnavailableThrottled(msg);
       return buildFallbackResult(
         'FALLBACK_UNAVAILABLE',
         `ML sidecar unavailable (${msg}); using deterministic adaptive engine.`
